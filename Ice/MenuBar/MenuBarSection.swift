@@ -138,6 +138,9 @@ final class MenuBarSection {
 
     /// Shows the section.
     func show() {
+        if #available(macOS 26.0, *), appState?.itemManager.isPerformingAXInteraction == true {
+            return
+        }
         guard
             let appState,
             isHidden
@@ -199,6 +202,9 @@ final class MenuBarSection {
 
     /// Hides the section.
     func hide() {
+        if #available(macOS 26.0, *), appState?.itemManager.isPerformingAXInteraction == true {
+            return
+        }
         guard
             let appState,
             !isHidden
@@ -244,6 +250,18 @@ final class MenuBarSection {
             show()
         } else {
             hide()
+        }
+    }
+
+    func pauseRehideChecksForAXInteraction() -> Bool {
+        let wasMonitoring = rehideMonitor != nil
+        stopRehideChecks()
+        return wasMonitoring
+    }
+
+    func resumeRehideChecksForAXInteraction() {
+        if controlItem.state == .showItems {
+            startRehideChecks()
         }
     }
 

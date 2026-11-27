@@ -174,8 +174,15 @@ final class LayoutBarItemView: NSView {
         }
     }
 
+    private var supportsItemMoving: Bool {
+        if #available(macOS 26.0, *) {
+            return true
+        }
+        return item.hasRealWindowID
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard item.hasRealWindowID, item.isMovable, let appState, let container = superview as? LayoutBarContainer else {
+        guard supportsItemMoving, item.isMovable, let appState, let container = superview as? LayoutBarContainer else {
             return nil
         }
         let menu = NSMenu()
@@ -221,12 +228,20 @@ final class LayoutBarItemView: NSView {
         guard let appState else {
             return
         }
+        let sourceContainer = oldContainerInfo?.container
+        let destinationContainer = superview as? LayoutBarContainer
         Task {
             try await Task.sleep(for: .milliseconds(25))
             do {
                 try await appState.itemManager.slowMove(item: item, to: destination)
                 appState.itemManager.removeTempShownItemFromCache(with: item.info)
             } catch {
+                if #available(macOS 26.0, *), !item.hasRealWindowID {
+                    let cache = appState.itemManager.itemCache
+                    for container in [sourceContainer, destinationContainer].compactMap({ $0 }) {
+                        container.setArrangedViews(items: cache.managedItems(for: container.section.name))
+                    }
+                }
                 Logger.layoutBar.error("Error moving menu bar item: \(error)")
                 let alert = NSAlert(error: error)
                 alert.runModal()
@@ -236,7 +251,7 @@ final class LayoutBarItemView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         super.mouseDragged(with: event)
-        guard item.hasRealWindowID else {
+        guard supportsItemMoving else {
             return
         }
 

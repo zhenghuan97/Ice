@@ -120,6 +120,8 @@ final class MenuBarItemManager: ObservableObject {
 
     /// Cached window identifiers for the most recent items.
     private var cachedItemWindowIDs = [CGWindowID]()
+    private(set) var isPerformingAXInteraction = false
+
     private var cachedAXItems: [MenuBarItem]?
     var hasInitialAXSnapshot: Bool { cachedAXItems != nil }
     private var isRefreshingAXItems = false
@@ -1209,6 +1211,10 @@ extension MenuBarItemManager {
     ///   - item: A menu bar item to move.
     ///   - destination: A destination to move the menu bar item.
     func move(item: MenuBarItem, to destination: MoveDestination) async throws {
+        if #available(macOS 26.0, *), !item.hasRealWindowID {
+            try await moveAXItem(item, to: destination)
+            return
+        }
         guard item.hasRealWindowID else {
             throw EventError(code: .invalidItem, item: item)
         }
@@ -1286,6 +1292,9 @@ extension MenuBarItemManager {
             itemMoveCount -= 1
         }
         try await move(item: item, to: destination)
+        if #available(macOS 26.0, *), !item.hasRealWindowID {
+            return
+        }
         let waitTask = Task(timeout: timeout) {
             while true {
                 try Task.checkCancellation()
@@ -1302,11 +1311,361 @@ extension MenuBarItemManager {
     }
 }
 
+// MARK: - Accessibility Item Interactions
+
+@available(macOS 26.0, *)
+extension MenuBarItemManager {
+    private func withAXInteraction(
+        for item: MenuBarItem,
+        operation: (AppState) async throws -> Void
+    ) async throws {
+        guard let appState else {
+            throw EventError(code: .invalidAppState, item: item)
+        }
+        guard !isPerformingAXInteraction, AXIsProcessTrusted() else {
+            throw EventError(code: .couldNotComplete, item: item)
+        }
+
+        isPerformingAXInteraction = true
+        appState.eventManager.stopAll()
+        let sections = appState.menuBarManager.sections.map { section in
+            (section, section.controlItem.state, section.pauseRehideChecksForAXInteraction())
+        }
+        defer {
+            for (section, state, wasMonitoring) in sections {
+                let control = section.controlItem
+                if control.state != state {
+                    control.state = state
+                }
+                if wasMonitoring {
+                    section.resumeRehideChecksForAXInteraction()
+                }
+            }
+            appState.eventManager.startAll()
+            isPerformingAXInteraction = false
+        }
+        try await operation(appState)
+    }
+
+    private func expandAXSections(in appState: AppState, includeAlwaysHidden: Bool) {
+        for section in appState.menuBarManager.sections {
+            let control = section.controlItem
+            if control.state == .hideItems && (section.name != .alwaysHidden || includeAlwaysHidden) {
+                control.state = .showItems
+            }
+        }
+    }
+
+    private func currentAXItem(matching item: MenuBarItem) -> MenuBarItem? {
+        AXMenuBarItemProvider.shared.items.first { $0.windowID == item.windowID && $0.ownerPID == item.ownerPID }
+    }
+
+    private func axDisplay(for item: MenuBarItem) -> NSScreen? {
+        guard let frame = item.axFrame, !frame.isEmpty else {
+            return nil
+        }
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        return NSScreen.screens.first { CGDisplayBounds($0.displayID).contains(center) }
+    }
+
+    private func visibleAXItems(_ requested: [MenuBarItem], in appState: AppState) async throws -> [MenuBarItem] {
+        guard let item = requested.first else {
+            return []
+        }
+        await cacheAXItems(force: false)
+        guard requested.allSatisfy({ currentAXItem(matching: $0) != nil }) else {
+            throw EventError(code: .invalidItem, item: item)
+        }
+        let sections = requested.map { itemCache.section(for: $0) }
+        let needsExpansion = requested.contains { currentAXItem(matching: $0)?.isOverflowed != false } ||
+            sections.contains(.hidden) || sections.contains(.alwaysHidden) ||
+            requested.contains { $0.info == .hiddenControlItem || $0.info == .alwaysHiddenControlItem }
+        if needsExpansion {
+            let includeAlwaysHidden = sections.contains(.alwaysHidden) ||
+                requested.contains { $0.info == .alwaysHiddenControlItem || currentAXItem(matching: $0)?.isOverflowed != false }
+            expandAXSections(in: appState, includeAlwaysHidden: includeAlwaysHidden)
+            try await Task.sleep(for: .milliseconds(150))
+        }
+
+        var openedOverflow = false
+        for attempt in 0..<3 {
+            await cacheAXItems(force: false)
+            let visible = requested.compactMap { original -> MenuBarItem? in
+                guard
+                    let current = currentAXItem(matching: original),
+                    !current.isOverflowed,
+                    axDisplay(for: current) != nil
+                else {
+                    return nil
+                }
+                return current
+            }
+            if visible.count == requested.count {
+                return visible
+            }
+            if attempt == 0, appState.menuBarManager.section(withName: .alwaysHidden)?.controlItem.state == .hideItems {
+                expandAXSections(in: appState, includeAlwaysHidden: true)
+            } else if attempt < 2, needsExpansion, !openedOverflow {
+                // Native overflow can remain after Ice's dividers have contracted.
+                let display = currentAXItem(matching: item).flatMap(axDisplay(for:)) ?? NSScreen.main
+                if let display, let button = AXMenuBarItemProvider.shared.overflowButtonFrames.first(where: {
+                    CGDisplayBounds(display.displayID).contains($0)
+                }) {
+                    try await postAXClick(at: CGPoint(x: button.midX, y: button.midY), button: .left, item: item)
+                    openedOverflow = true
+                }
+            }
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        throw EventError(code: .invalidItem, item: item)
+    }
+
+    private func clickAXItem(_ item: MenuBarItem, with button: CGMouseButton) async throws {
+        try await withAXInteraction(for: item) { appState in
+            let originalStates = appState.menuBarManager.sections.map { $0.controlItem.state }
+            guard let current = try await visibleAXItems([item], in: appState).first else {
+                throw EventError(code: .invalidItem, item: item)
+            }
+
+            let baseline = Set(WindowInfo.getOnScreenWindows().map(\.windowID))
+            let pressed = if button == .left {
+                await AXMenuBarItemProvider.shared.press(current)
+            } else {
+                false
+            }
+            // An application can return an AX error after it has already opened its menu.
+            if !pressed && (button != .left || !hasNewAXInterface(for: current, excluding: baseline)) {
+                await cacheAXItems(force: false)
+                guard
+                    let latest = currentAXItem(matching: current),
+                    !latest.isOverflowed,
+                    axDisplay(for: latest) != nil,
+                    let frame = latest.axFrame
+                else {
+                    throw EventError(code: .invalidItem, item: current)
+                }
+                try await postAXClick(at: CGPoint(x: frame.midX, y: frame.midY), button: button, item: latest)
+            }
+
+            await appState.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases, on: axDisplay(for: current))
+            if originalStates != appState.menuBarManager.sections.map({ $0.controlItem.state }) {
+                try await waitForAXInterface(for: current, excluding: baseline)
+            }
+        }
+    }
+
+    private func hasNewAXInterface(for item: MenuBarItem, excluding baseline: Set<CGWindowID>) -> Bool {
+        WindowInfo.getOnScreenWindows().contains { window in
+            guard !baseline.contains(window.windowID) else {
+                return false
+            }
+            if window.layer == CGWindowLevelForKey(.popUpMenuWindow) {
+                return true
+            }
+            if window.layer < CGWindowLevelForKey(.floatingWindow) {
+                return false
+            }
+            return window.ownerPID == item.ownerPID ||
+                (item.owningApplication?.bundleIdentifier == "com.apple.MenuBarAgent" &&
+                window.owningApplication?.bundleIdentifier == "com.apple.controlcenter")
+        }
+    }
+
+    private func waitForAXInterface(for item: MenuBarItem, excluding baseline: Set<CGWindowID>) async throws {
+        try await Task.sleep(for: .milliseconds(200))
+        // Keep the revealed item available while the popup tracks the click.
+        for _ in 0..<150 {
+            guard hasNewAXInterface(for: item, excluding: baseline) else {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    private func postAXClick(at point: CGPoint, button: CGMouseButton, item: MenuBarItem) async throws {
+        guard let cursor = MouseCursor.locationCoreGraphics else {
+            throw EventError(code: .invalidCursorLocation, item: item)
+        }
+        guard let source = CGEventSource(stateID: .hidSystemState) else {
+            throw EventError(code: .invalidEventSource, item: item)
+        }
+        let types: (down: CGEventType, up: CGEventType) = switch button {
+        case .left: (.leftMouseDown, .leftMouseUp)
+        case .right: (.rightMouseDown, .rightMouseUp)
+        default: (.otherMouseDown, .otherMouseUp)
+        }
+        guard
+            let moved = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: button),
+            let down = CGEvent(mouseEventSource: source, mouseType: types.down, mouseCursorPosition: point, mouseButton: button),
+            let up = CGEvent(mouseEventSource: source, mouseType: types.up, mouseCursorPosition: point, mouseButton: button)
+        else {
+            throw EventError(code: .eventCreationFailure, item: item)
+        }
+
+        MouseCursor.warp(to: point)
+        defer { MouseCursor.warp(to: cursor) }
+        moved.flags = []
+        down.flags = []
+        up.flags = []
+        postAXMouseEvent(moved)
+        down.setIntegerValueField(.mouseEventClickState, value: 1)
+        up.setIntegerValueField(.mouseEventClickState, value: 1)
+        postAXMouseEvent(down)
+        do {
+            try await Task.sleep(for: .milliseconds(30))
+        } catch {
+            postAXMouseEvent(up)
+            throw error
+        }
+        postAXMouseEvent(up)
+        try await Task.sleep(for: .milliseconds(30))
+    }
+
+    private func moveAXItem(_ item: MenuBarItem, to destination: MoveDestination) async throws {
+        guard item.isMovable else {
+            throw EventError(code: .notMovable, item: item)
+        }
+        let target = getTargetItem(for: destination)
+        guard target.windowID != item.windowID else {
+            return
+        }
+
+        do {
+            try await waitForNoModifiersPressed(timeout: .seconds(1))
+            try await waitForMouseToStopMoving(timeout: .seconds(1))
+        } catch {
+            throw EventError(code: .couldNotComplete, item: item)
+        }
+        try await withAXInteraction(for: item) { appState in
+            itemMoveCount += 1
+            lastItemMoveStartDate = .now
+            defer { itemMoveCount -= 1 }
+            let items = try await visibleAXItems([item, target], in: appState)
+            guard
+                let source = items.first,
+                let anchor = items.last,
+                let display = axDisplay(for: source),
+                axDisplay(for: anchor)?.displayID == display.displayID,
+                abs(source.frame.midY - anchor.frame.midY) < max(source.frame.height, anchor.frame.height)
+            else {
+                throw EventError(code: .invalidItem, item: item)
+            }
+
+            let placeOnLeft: Bool
+            switch destination {
+            case .leftOfItem: placeOnLeft = true
+            case .rightOfItem: placeOnLeft = false
+            }
+            let sameDisplay = CGDisplayBounds(display.displayID)
+            if !hasAXPlacement(source, relativeTo: anchor, placeOnLeft: placeOnLeft) {
+                let start = CGPoint(x: source.frame.midX, y: source.frame.midY)
+                let x = placeOnLeft ? anchor.frame.minX - 4 : anchor.frame.maxX + 4
+                let minX = display.auxiliaryTopRightArea?.minX ?? sameDisplay.minX
+                let end = CGPoint(x: x.clamped(to: (minX + 1)...(sameDisplay.maxX - 1)), y: anchor.frame.midY)
+                try await postAXDrag(from: start, to: end, item: item)
+                var verified = false
+                for _ in 0..<3 {
+                    try await Task.sleep(for: .milliseconds(80))
+                    await cacheAXItems(force: false)
+                    if
+                        let moved = currentAXItem(matching: item),
+                        let anchor = currentAXItem(matching: target),
+                        hasAXPlacement(moved, relativeTo: anchor, placeOnLeft: placeOnLeft)
+                    {
+                        verified = true
+                        break
+                    }
+                }
+                guard verified else {
+                    throw EventError(code: .couldNotComplete, item: item)
+                }
+            }
+            await appState.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases, on: display)
+        }
+    }
+
+    private func hasAXPlacement(_ item: MenuBarItem, relativeTo anchor: MenuBarItem, placeOnLeft: Bool) -> Bool {
+        let left = placeOnLeft ? item : anchor
+        let right = placeOnLeft ? anchor : item
+        guard
+            !left.isOverflowed,
+            !right.isOverflowed,
+            left.frame.midX < right.frame.midX,
+            left.frame.minY < right.frame.maxY,
+            left.frame.maxY > right.frame.minY
+        else {
+            return false
+        }
+        return !AXMenuBarItemProvider.shared.items.contains { candidate in
+            !candidate.isOverflowed &&
+                candidate.frame.midX > left.frame.midX && candidate.frame.midX < right.frame.midX &&
+                candidate.frame.minY < left.frame.maxY && candidate.frame.maxY > left.frame.minY
+        }
+    }
+
+    private func postAXDrag(from start: CGPoint, to end: CGPoint, item: MenuBarItem) async throws {
+        guard let cursor = MouseCursor.locationCoreGraphics else {
+            throw EventError(code: .invalidCursorLocation, item: item)
+        }
+        guard let source = CGEventSource(stateID: .hidSystemState) else {
+            throw EventError(code: .invalidEventSource, item: item)
+        }
+
+        let points = (1...4).map { index in
+            let progress = CGFloat(index) / 4
+            return CGPoint(x: start.x + (end.x - start.x) * progress, y: start.y + (end.y - start.y) * progress)
+        }
+        let dragged = points.compactMap { point in
+            CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left)
+        }
+        guard
+            dragged.count == points.count,
+            let moved = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: start, mouseButton: .left),
+            let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left),
+            let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left)
+        else {
+            throw EventError(code: .eventCreationFailure, item: item)
+        }
+
+        MouseCursor.hide()
+        MouseCursor.warp(to: start)
+        defer {
+            MouseCursor.warp(to: cursor)
+            MouseCursor.show()
+        }
+
+        postAXMouseEvent(moved)
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        postAXMouseEvent(down)
+        defer { postAXMouseEvent(up) }
+
+        try await Task.sleep(for: .milliseconds(50))
+        for event in dragged {
+            // MenuBarAgent also tracks the actual cursor position during the drag.
+            MouseCursor.warp(to: event.location)
+            event.flags = .maskCommand
+            postAXMouseEvent(event)
+            try await Task.sleep(for: .milliseconds(35))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+
+    private func postAXMouseEvent(_ event: CGEvent) {
+        event.timestamp = DispatchTime.now().uptimeNanoseconds
+        event.post(tap: .cghidEventTap)
+    }
+}
+
 // MARK: - Click Items
 
 extension MenuBarItemManager {
     /// Clicks the given menu bar item with the given mouse button.
     func click(item: MenuBarItem, with mouseButton: CGMouseButton) async throws {
+        if #available(macOS 26.0, *), !item.hasRealWindowID {
+            try await clickAXItem(item, with: mouseButton)
+            return
+        }
         guard item.hasRealWindowID else {
             throw EventError(code: .invalidItem, item: item)
         }
@@ -1440,6 +1799,16 @@ extension MenuBarItemManager {
     ///     clicked once movement is finished.
     ///   - mouseButton: The mouse button of the click.
     func tempShowItem(_ item: MenuBarItem, clickWhenFinished: Bool, mouseButton: CGMouseButton) {
+        if #available(macOS 26.0, *), !item.hasRealWindowID, clickWhenFinished {
+            Task {
+                do {
+                    try await click(item: item, with: mouseButton)
+                } catch {
+                    Logger.itemManager.error("Error clicking \(item.logString): \(error)")
+                }
+            }
+            return
+        }
         guard item.hasRealWindowID else {
             return
         }

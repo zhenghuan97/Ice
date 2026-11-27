@@ -63,10 +63,14 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         let occurrence: Int
     }
 
-    private let latestItems = OSAllocatedUnfairLock(initialState: [MenuBarItem]())
+    private let latest = OSAllocatedUnfairLock(initialState: (items: [MenuBarItem](), overflowButtons: [CGRect]()))
 
     var items: [MenuBarItem] {
-        latestItems.withLock { $0 }
+        latest.withLock { $0.items }
+    }
+
+    var overflowButtonFrames: [CGRect] {
+        latest.withLock { $0.overflowButtons }
     }
 
     @MainActor
@@ -87,9 +91,26 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
 
         return await withCheckedContinuation { continuation in
             queue.async {
-                let items = self.scan(candidates: candidates, controls: controls, displays: displays, force: force)
-                self.latestItems.withLock { $0 = items }
-                continuation.resume(returning: items)
+                let snapshot = self.scan(candidates: candidates, controls: controls, displays: displays, force: force)
+                self.latest.withLock { $0 = snapshot }
+                continuation.resume(returning: snapshot.items)
+            }
+        }
+    }
+
+    func press(_ item: MenuBarItem) async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                guard let element = item.axElement else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                var actions: CFArray?
+                let result = AXUIElementCopyActionNames(element, &actions)
+                let names = actions as? [String] ?? []
+                let pressed = result == .success && names.contains(kAXPressAction) &&
+                    AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
+                continuation.resume(returning: pressed)
             }
         }
     }
@@ -99,7 +120,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         controls: [AXMenuBarItemSnapshot],
         displays: [Display],
         force: Bool
-    ) -> [MenuBarItem] {
+    ) -> (items: [MenuBarItem], overflowButtons: [CGRect]) {
         let current = Set(candidates)
         let discover = force || current != applications || Date.now.timeIntervalSince(lastDiscovery) >= 60
         let targets = discover ? candidates : candidates.filter(menuBarHosts.contains)
@@ -171,7 +192,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         }
         lastSnapshots = snapshotsByIdentity
 
-        return snapshotsByIdentity.map { identity, snapshot in
+        let items = snapshotsByIdentity.map { identity, snapshot in
             if let id = identities[identity] {
                 return MenuBarItem(snapshot: snapshot, compatibilityID: id, occurrence: identity.occurrence)
             }
@@ -186,6 +207,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
             }
             return lhs.frame.maxX < rhs.frame.maxX
         }
+        return (items, overflowButtons)
     }
 
     private static func scan(_ application: Application) -> Scan {
