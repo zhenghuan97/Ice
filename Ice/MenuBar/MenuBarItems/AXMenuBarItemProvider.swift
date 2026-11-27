@@ -38,7 +38,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
 
     private struct Display {
         let bounds: CGRect
-        let notchedRightEdge: CGFloat?
+        let notch: CGRect?
     }
 
     private struct Scan {
@@ -78,7 +78,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         let candidates = NSWorkspace.shared.runningApplications.compactMap { app -> Application? in
             let bundleIdentifier = app.bundleIdentifier
             guard
-                app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                !controls.isEmpty || app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
                 app.activationPolicy != .prohibited || bundleIdentifier.map(Self.systemHosts.contains) == true
             else {
                 return nil
@@ -86,7 +86,11 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
             return Application(pid: app.processIdentifier, bundleIdentifier: bundleIdentifier, launchDate: app.launchDate)
         }
         let displays = NSScreen.screens.map { screen in
-            Display(bounds: CGDisplayBounds(screen.displayID), notchedRightEdge: screen.auxiliaryTopRightArea?.minX)
+            let bounds = CGDisplayBounds(screen.displayID)
+            let notch = screen.frameOfNotch.map {
+                CGRect(x: $0.minX, y: bounds.minY, width: $0.width, height: $0.height)
+            }
+            return Display(bounds: bounds, notch: notch)
         }
 
         return await withCheckedContinuation { continuation in
@@ -150,7 +154,31 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
             snapshots.append(contentsOf: result.items)
             overflowButtons.append(contentsOf: result.overflowButtons)
         }
-        let spacers = controls.map(\.frame).filter { $0.width >= 100 }
+        let controlPID = controls.first?.pid
+        var actualControls = snapshots.filter { $0.pid == controlPID }
+        snapshots.removeAll { $0.pid == controlPID }
+        let resolvedControls = controls.map { control in
+            guard let index = actualControls.indices.min(by: {
+                abs(actualControls[$0].frame.midX - control.frame.midX) < abs(actualControls[$1].frame.midX - control.frame.midX)
+            }), abs(actualControls[index].frame.midX - control.frame.midX) <= 12 else {
+                return control
+            }
+            let actual = actualControls.remove(at: index)
+            return AXMenuBarItemSnapshot(
+                element: actual.element,
+                pid: control.pid,
+                bundleIdentifier: control.bundleIdentifier,
+                identifier: control.identifier,
+                title: control.title,
+                detail: actual.detail,
+                frame: actual.frame,
+                isOverflowed: false
+            )
+        }
+
+        let spacers = resolvedControls.map(\.frame).filter { $0.width >= 100 }
+        let systemWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWide, 0.05)
         for index in snapshots.indices {
             let frame = snapshots[index].frame
             let center = CGPoint(x: frame.midX, y: frame.midY)
@@ -159,9 +187,10 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
                 display?.bounds.intersects(button) == true &&
                     frame.minY < button.maxY && frame.maxY > button.minY && frame.midX < button.midX
             }
-            snapshots[index].isOverflowed = frame.isEmpty || display == nil || overflow ||
-                display?.notchedRightEdge.map { frame.midX < $0 } == true ||
+            let isObscured = overflow || display?.notch.map { center.x < $0.minX } == true ||
                 spacers.contains { $0.contains(center) }
+            snapshots[index].isOverflowed = frame.isEmpty || display == nil || display?.notch?.contains(center) == true ||
+                (isObscured && !Self.isHitTestable(snapshots[index], using: systemWide))
         }
 
         struct Key: Hashable {
@@ -170,7 +199,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         }
         var occurrences = [Key: Int]()
         var snapshotsByIdentity = [Identity: AXMenuBarItemSnapshot]()
-        for snapshot in snapshots + controls {
+        for snapshot in snapshots + resolvedControls {
             let key = Key(pid: snapshot.pid, identifier: snapshot.identifier)
             let occurrence = occurrences[key, default: 0]
             occurrences[key] = occurrence + 1
@@ -181,9 +210,13 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         let runningPIDs = Set(current.map(\.pid))
         for (identity, var snapshot) in lastSnapshots where snapshotsByIdentity[identity] == nil && runningPIDs.contains(identity.pid) {
             let frame = snapshot.frame
-            guard spacers.contains(where: { spacer in
+            let covered = spacers.contains { spacer in
                 frame.minY < spacer.maxY && frame.maxY > spacer.minY && frame.midX < spacer.maxX
-            }) else {
+            }
+            let nativeOverflow = overflowButtons.contains { button in
+                frame.minY < button.maxY && frame.maxY > button.minY && frame.midX < button.maxX
+            }
+            guard snapshot.pid != controlPID, covered || nativeOverflow else {
                 continue
             }
             snapshot.element = nil
@@ -202,12 +235,24 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
             return MenuBarItem(snapshot: snapshot, compatibilityID: id, occurrence: identity.occurrence)
         }
         .sorted { lhs, rhs in
-            if lhs.frame.maxX == rhs.frame.maxX {
+            if lhs.frame.minX == rhs.frame.minX {
                 return lhs.windowID < rhs.windowID
             }
-            return lhs.frame.maxX < rhs.frame.maxX
+            return lhs.frame.minX < rhs.frame.minX
         }
         return (items, overflowButtons)
+    }
+
+    private static func isHitTestable(_ snapshot: AXMenuBarItemSnapshot, using systemWide: AXUIElement) -> Bool {
+        var hit: AXUIElement?
+        guard
+            let element = snapshot.element,
+            AXUIElementCopyElementAtPosition(systemWide, Float(snapshot.frame.midX), Float(snapshot.frame.midY), &hit) == .success,
+            let hit
+        else {
+            return false
+        }
+        return CFEqual(element, hit)
     }
 
     private static func scan(_ application: Application) -> Scan {

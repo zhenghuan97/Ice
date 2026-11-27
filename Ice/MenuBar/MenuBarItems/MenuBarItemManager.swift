@@ -41,6 +41,10 @@ final class MenuBarItemManager: ObservableObject {
                     return false
                 }
 
+                if !item.hasRealWindowID && item.ownerPID == ProcessInfo.processInfo.processIdentifier {
+                    return false
+                }
+
                 if item.owningApplication == .current {
                     // Ice icon is the only item owned by Ice that should be included.
                     guard item.title == ControlItem.Identifier.iceIcon.rawValue else {
@@ -123,6 +127,8 @@ final class MenuBarItemManager: ObservableObject {
     @Published private(set) var isPerformingAXInteraction = false
 
     private var cachedAXItems: [MenuBarItem]?
+    private var needsAXPublication = false
+    private var lastVisibleAXPositions = [CGWindowID: CGFloat]()
     var hasInitialAXSnapshot: Bool { cachedAXItems != nil }
     private var isRefreshingAXItems = false
     private var needsAXRefresh = false
@@ -476,9 +482,12 @@ extension MenuBarItemManager {
                 controls: controls.compactMap(\.accessibilitySnapshot)
             )
             let isInitialScan = !hasInitialAXSnapshot
-            if force || cachedAXItems != items {
+            if force || cachedAXItems != items || needsAXPublication {
                 cachedAXItems = items
-                applyAXItems(items)
+                needsAXPublication = isPerformingAXInteraction
+                if !isPerformingAXInteraction {
+                    applyAXItems(items)
+                }
             }
             if isInitialScan, #available(macOS 26.0, *) {
                 for control in controls where control.isSectionDivider {
@@ -492,27 +501,65 @@ extension MenuBarItemManager {
         let hidden = items.first { $0.info == .hiddenControlItem }
         let alwaysHidden = items.first { $0.info == .alwaysHiddenControlItem }
         let visible = items.first { $0.info == .iceIcon }
-        let previousSections = MenuBarSection.Name.allCases.reduce(into: [CGWindowID: MenuBarSection.Name]()) { result, section in
-            for item in itemCache[section] {
-                result[item.windowID] = section
-            }
+        let previous = itemCache
+        let ids = Set(items.map(\.windowID))
+        lastVisibleAXPositions = lastVisibleAXPositions.filter { ids.contains($0.key) }
+        for item in items where !item.isOverflowed && item.axElement != nil {
+            lastVisibleAXPositions[item.windowID] = item.frame.minX
         }
         var cache = ItemCache()
+        var retained = [MenuBarSection.Name: [MenuBarItem]]()
         for item in items where item.info != .hiddenControlItem && item.info != .alwaysHiddenControlItem {
             let section: MenuBarSection.Name
             if item.info == .iceIcon {
                 section = .visible
-            } else if item.isOverflowed, let previous = previousSections[item.windowID] {
-                // Collapsed items can share the same AX frame. Retain their last known section.
-                section = previous
-            } else if let alwaysHidden, item.frame.midX < alwaysHidden.frame.minX {
-                section = .alwaysHidden
-            } else if let boundary = hidden ?? visible {
-                section = item.isOverflowed || item.frame.midX < boundary.frame.minX ? .hidden : .visible
+            } else if item.axElement == nil, let previousSection = previous.section(for: item) {
+                retained[previousSection, default: []].append(item)
+                continue
+            } else if let hidden {
+                // The spacer expands to the left; its trailing edge continues to delimit the visible section.
+                if item.frame.midX >= hidden.frame.maxX {
+                    section = .visible
+                } else if
+                    alwaysHidden != nil, hidden.frame.width >= 100, item.isOverflowed,
+                    let previousSection = previous.section(for: item), previousSection != .visible
+                {
+                    section = previousSection
+                } else if
+                    let alwaysHidden, alwaysHidden.frame.maxX < hidden.frame.maxX,
+                    item.frame.midX < alwaysHidden.frame.maxX
+                {
+                    section = .alwaysHidden
+                } else {
+                    section = .hidden
+                }
+            } else if let visible, item.frame.midX < visible.frame.minX {
+                section = .hidden
             } else {
                 section = item.isOverflowed ? .hidden : .visible
             }
             cache[section].append(item)
+        }
+
+        // Fall back to the last observed neighbors when an item is absent from the live AX tree.
+        for section in MenuBarSection.Name.allCases {
+            cache[section] = cache[section].sorted { lhs, rhs in
+                let x1 = lastVisibleAXPositions[lhs.windowID] ?? lhs.frame.minX
+                let x2 = lastVisibleAXPositions[rhs.windowID] ?? rhs.frame.minX
+                return x1 == x2 ? lhs.windowID < rhs.windowID : x1 < x2
+            }
+            let missing = Dictionary(retained[section, default: []].map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
+            let prior = previous[section]
+            for (index, item) in prior.enumerated() {
+                guard let item = missing[item.windowID] else {
+                    continue
+                }
+                let next = prior.dropFirst(index + 1).first { candidate in
+                    cache[section].contains { $0.windowID == candidate.windowID }
+                }
+                let insertion = next.flatMap { candidate in cache[section].firstIndex { $0.windowID == candidate.windowID } }
+                cache[section].insert(item, at: insertion ?? cache[section].count)
+            }
         }
         itemCache = cache
         lastCacheError = cache.allItems.isEmpty ? .noMenuBarItemsDetected : nil
@@ -1345,13 +1392,16 @@ extension MenuBarItemManager {
         isPerformingAXInteraction = true
         appState.eventManager.stopAll()
         let sections = appState.menuBarManager.sections.map { section in
-            (section, section.controlItem.state, section.pauseRehideChecksForAXInteraction())
+            (section, section.controlItem.state, section.controlItem.isVisible, section.pauseRehideChecksForAXInteraction())
         }
         defer {
-            for (section, state, wasMonitoring) in sections {
+            for (section, state, isVisible, wasMonitoring) in sections {
                 let control = section.controlItem
                 if control.state != state {
                     control.state = state
+                }
+                if control.isVisible != isVisible {
+                    control.isVisible = isVisible
                 }
                 if wasMonitoring {
                     section.resumeRehideChecksForAXInteraction()
@@ -1359,6 +1409,10 @@ extension MenuBarItemManager {
             }
             appState.eventManager.startAll()
             isPerformingAXInteraction = false
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(200))
+                await self?.cacheAXItems(force: false)
+            }
         }
         try await operation(appState)
     }
@@ -1389,50 +1443,50 @@ extension MenuBarItemManager {
             return []
         }
         await cacheAXItems(force: false)
-        guard requested.allSatisfy({ currentAXItem(matching: $0) != nil }) else {
-            throw EventError(code: .invalidItem, item: item)
-        }
         let sections = requested.map { itemCache.section(for: $0) }
-        let needsExpansion = requested.contains { currentAXItem(matching: $0)?.isOverflowed != false } ||
-            sections.contains(.hidden) || sections.contains(.alwaysHidden) ||
-            requested.contains { $0.info == .hiddenControlItem || $0.info == .alwaysHiddenControlItem }
+        let needsExpansion = requested.contains {
+            currentAXItem(matching: $0)?.isOverflowed != false ||
+                $0.info == .hiddenControlItem || $0.info == .alwaysHiddenControlItem
+        } || sections.contains(.hidden) || sections.contains(.alwaysHidden)
         if needsExpansion {
-            let includeAlwaysHidden = sections.contains(.alwaysHidden) ||
-                requested.contains { $0.info == .alwaysHiddenControlItem || currentAXItem(matching: $0)?.isOverflowed != false }
-            expandAXSections(in: appState, includeAlwaysHidden: includeAlwaysHidden)
-            try await Task.sleep(for: .milliseconds(150))
+            expandAXSections(in: appState, includeAlwaysHidden: true)
+            for section in appState.menuBarManager.sections where section.controlItem.isSectionDivider && section.isEnabled {
+                section.controlItem.isVisible = true
+            }
+            try await Task.sleep(for: .milliseconds(200))
         }
 
+        var previousFrames = [CGRect]()
         var openedOverflow = false
-        for attempt in 0..<3 {
-            await cacheAXItems(force: false)
+        for attempt in 0..<8 {
+            await cacheAXItems(force: attempt == 4)
             let visible = requested.compactMap { original -> MenuBarItem? in
-                guard
-                    let current = currentAXItem(matching: original),
-                    !current.isOverflowed,
-                    axDisplay(for: current) != nil
-                else {
+                guard let current = currentAXItem(matching: original), !current.isOverflowed, axDisplay(for: current) != nil else {
                     return nil
                 }
                 return current
             }
-            if visible.count == requested.count {
+            let frames = visible.map(\.frame)
+            if visible.count == requested.count && (!needsExpansion || zip(frames, previousFrames).filter({
+                abs($0.midX - $1.midX) <= 2 && abs($0.midY - $1.midY) <= 2
+            }).count == requested.count) {
                 return visible
             }
-            if attempt == 0, appState.menuBarManager.section(withName: .alwaysHidden)?.controlItem.state == .hideItems {
-                expandAXSections(in: appState, includeAlwaysHidden: true)
-            } else if attempt < 2, needsExpansion, !openedOverflow {
-                // Native overflow can remain after Ice's dividers have contracted.
+            previousFrames = frames
+            if attempt >= 2, !openedOverflow, visible.count != requested.count {
                 let display = currentAXItem(matching: item).flatMap(axDisplay(for:)) ?? NSScreen.main
                 if let display, let button = AXMenuBarItemProvider.shared.overflowButtonFrames.first(where: {
                     CGDisplayBounds(display.displayID).contains($0)
                 }) {
                     try await postAXClick(at: CGPoint(x: button.midX, y: button.midY), button: .left, item: item)
                     openedOverflow = true
+                    previousFrames = []
+                    try await Task.sleep(for: .milliseconds(180))
                 }
             }
-            try await Task.sleep(for: .milliseconds(80))
+            try await Task.sleep(for: .milliseconds(100))
         }
+        Logger.itemManager.warning("AX targets did not settle for \(item.logString)")
         throw EventError(code: .invalidItem, item: item)
     }
 
@@ -1463,6 +1517,7 @@ extension MenuBarItemManager {
                 try await postAXClick(at: CGPoint(x: frame.midX, y: frame.midY), button: button, item: latest)
             }
 
+            applyAXItems(AXMenuBarItemProvider.shared.items)
             await appState.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases, on: axDisplay(for: current))
             if originalStates != appState.menuBarManager.sections.map({ $0.controlItem.state }) {
                 try await waitForAXInterface(for: current, excluding: baseline)
@@ -1576,26 +1631,41 @@ extension MenuBarItemManager {
             if !hasAXPlacement(source, relativeTo: anchor, placeOnLeft: placeOnLeft) {
                 let start = CGPoint(x: source.frame.midX, y: source.frame.midY)
                 let x = placeOnLeft ? anchor.frame.minX - 4 : anchor.frame.maxX + 4
-                let minX = display.auxiliaryTopRightArea?.minX ?? sameDisplay.minX
-                let end = CGPoint(x: x.clamped(to: (minX + 1)...(sameDisplay.maxX - 1)), y: anchor.frame.midY)
+                var minX = sameDisplay.minX
+                var maxX = sameDisplay.maxX
+                if let notch = display.frameOfNotch {
+                    if anchor.frame.midX < notch.minX {
+                        maxX = notch.minX
+                    } else {
+                        minX = notch.maxX
+                    }
+                }
+                let end = CGPoint(x: x.clamped(to: (minX + 1)...(maxX - 1)), y: anchor.frame.midY)
                 try await postAXDrag(from: start, to: end, item: item)
-                var verified = false
-                for _ in 0..<3 {
-                    try await Task.sleep(for: .milliseconds(80))
+                var confirmations = 0
+                try await Task.sleep(for: .milliseconds(200))
+                for _ in 0..<5 {
+                    try await Task.sleep(for: .milliseconds(100))
                     await cacheAXItems(force: false)
                     if
                         let moved = currentAXItem(matching: item),
                         let anchor = currentAXItem(matching: target),
                         hasAXPlacement(moved, relativeTo: anchor, placeOnLeft: placeOnLeft)
                     {
-                        verified = true
-                        break
+                        confirmations += 1
+                        if confirmations == 2 {
+                            break
+                        }
+                    } else {
+                        confirmations = 0
                     }
                 }
-                guard verified else {
+                guard confirmations == 2 else {
+                    Logger.itemManager.warning("AX placement not confirmed for \(item.logString) at \(destination.logString)")
                     throw EventError(code: .couldNotComplete, item: item)
                 }
             }
+            applyAXItems(AXMenuBarItemProvider.shared.items)
             await appState.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases, on: display)
         }
     }

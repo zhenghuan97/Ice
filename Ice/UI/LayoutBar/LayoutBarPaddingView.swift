@@ -102,6 +102,9 @@ final class LayoutBarPaddingView: NSView {
             return false
         }
 
+        if #available(macOS 26.0, *), !draggingSource.item.hasRealWindowID {
+            container.updateAXDropPreview(draggingSource, for: sender)
+        }
         if let index = arrangedViews.firstIndex(of: draggingSource) {
             if arrangedViews.count == 1 {
                 // dragging source is the only view in the layout bar, so we

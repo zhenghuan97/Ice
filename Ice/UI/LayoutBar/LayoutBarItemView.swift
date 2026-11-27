@@ -31,11 +31,16 @@ final class LayoutBarItemView: NSView {
     /// A Boolean value that indicates whether the item view is currently inside a container.
     var hasContainer = false
 
+    /// Keep the badge out of the captured menu item's content.
+    private var lockBadgeWidth: CGFloat {
+        !item.hasRealWindowID && !item.isMovable ? 10 : 0
+    }
+
     /// The image displayed inside the view.
     private var image: NSImage? {
         didSet {
             if let image, !item.hasRealWindowID {
-                setFrameSize(CGSize(width: max(24, image.size.width), height: max(22, image.size.height)))
+                setFrameSize(CGSize(width: max(24, image.size.width) + lockBadgeWidth, height: max(22, image.size.height)))
             } else if
                 let image,
                 let screen = appState?.imageCache.screen
@@ -136,8 +141,8 @@ final class LayoutBarItemView: NSView {
             let imageBounds = if item.hasRealWindowID {
                 bounds
             } else {
-                bounds.insetBy(
-                    dx: (bounds.width - (image?.size.width ?? 0)) / 2,
+                CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width - lockBadgeWidth, height: bounds.height).insetBy(
+                    dx: (bounds.width - lockBadgeWidth - (image?.size.width ?? 0)) / 2,
                     dy: (bounds.height - (image?.size.height ?? 0)) / 2
                 )
             }
@@ -148,7 +153,8 @@ final class LayoutBarItemView: NSView {
                 fraction: isEnabled ? 1.0 : 0.67
             )
             if !item.isMovable {
-                let badge = CGRect(x: bounds.maxX - 12, y: bounds.maxY - 12, width: 12, height: 12)
+                let side: CGFloat = item.hasRealWindowID ? 12 : 9
+                let badge = CGRect(x: bounds.maxX - side, y: bounds.maxY - side, width: side, height: side)
                 NSColor.windowBackgroundColor.setFill()
                 NSBezierPath(ovalIn: badge).fill()
                 NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?

@@ -115,9 +115,26 @@ final class ControlItem {
     init(identifier: Identifier, appState: AppState) {
         let autosaveName = identifier.rawValue
 
-        // If the status item doesn't have a preferred position, set it
-        // according to the identifier.
-        if StatusItemDefaults[.preferredPosition, autosaveName] == nil {
+        if #available(macOS 26.0, *) {
+            let visibleName = Identifier.iceIcon.rawValue
+            let hiddenName = Identifier.hidden.rawValue
+            // Position zero does not reserve a right-side slot with scene status items.
+            if
+                identifier == .iceIcon,
+                StatusItemDefaults[.preferredPosition, visibleName] == 0,
+                StatusItemDefaults[.preferredPosition, hiddenName] == 1
+            {
+                StatusItemDefaults[.preferredPosition, visibleName] = 1
+                StatusItemDefaults[.preferredPosition, hiddenName] = 2
+            }
+            if StatusItemDefaults[.preferredPosition, autosaveName] == nil {
+                StatusItemDefaults[.preferredPosition, autosaveName] = switch identifier {
+                case .iceIcon: 1
+                case .hidden: 2
+                case .alwaysHidden: 3
+                }
+            }
+        } else if StatusItemDefaults[.preferredPosition, autosaveName] == nil {
             switch identifier {
             case .iceIcon:
                 StatusItemDefaults[.preferredPosition, autosaveName] = 0
