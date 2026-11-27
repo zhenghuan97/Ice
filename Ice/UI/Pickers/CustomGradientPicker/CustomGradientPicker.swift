@@ -43,11 +43,76 @@ struct CustomGradientPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             stopBar
+            HStack(spacing: 6) {
+                toolButton("Add Color Stop", symbol: "plus") {
+                    let locations = [CGFloat.zero] + gradient.sortedStops.map(\.location) + [1]
+                    let gaps = zip(locations, locations.dropFirst())
+                    if let gap = gaps.max(by: { $0.1 - $0.0 < $1.1 - $1.0 }) {
+                        insertStop(at: (gap.0 + gap.1) / 2, select: true)
+                    }
+                }
+                toolButton("Remove Color Stop", symbol: "minus", action: deleteSelectedStop)
+                    .disabled(selectedStop == nil)
+                toolButton("Distribute Color Stops", symbol: "distribute.horizontal.center", action: distributeStops)
+                    .disabled(gradient.stops.count < 2)
+            }
+            .controlSize(.small)
             Text("Click the bar to add a stop · Double-click a stop to distribute · Press Delete to remove")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 200, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        .background {
+            GeometryReader { geometry in
+                selectionReader(geometry: geometry)
+            }
+        }
+        .localEventMonitor(mask: .keyDown) { event in
+            guard event.keyCode == KeyCode.delete.rawValue, selectedStop != nil, event.window === window else {
+                return event
+            }
+            deleteSelectedStop()
+            return nil
+        }
+        .onDisappear {
+            if selectedStop != nil {
+                endSelection()
+            }
+        }
+    }
+
+    private func toolButton(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+        }
+        .labelStyle(.iconOnly)
+        .help(title)
+    }
+
+    private func endSelection() {
+        cancellables.removeAll()
+        selectedStop = nil
+        NSColorPanel.shared.close()
+    }
+
+    private func deleteSelectedStop() {
+        guard let selectedStop, let index = gradient.stops.firstIndex(of: selectedStop) else {
+            return
+        }
+        endSelection()
+        gradient.stops.remove(at: index)
+    }
+
+    private func distributeStops() {
+        if selectedStop != nil {
+            endSelection()
+        }
+        let stops = gradient.sortedStops
+        gradient.stops = stops.enumerated().map { index, stop in
+            var stop = stop
+            stop.location = stops.count == 1 ? 0.5 : CGFloat(index) / CGFloat(stops.count - 1)
+            return stop
         }
     }
 
@@ -61,7 +126,6 @@ struct CustomGradientPicker: View {
             .frame(width: 200, height: 18)
             .overlay {
                 GeometryReader { geometry in
-                    selectionReader(geometry: geometry)
                     insertionReader(geometry: geometry)
                     handles(geometry: geometry)
                 }
@@ -163,7 +227,8 @@ struct CustomGradientPicker: View {
                 index: index,
                 supportsOpacity: supportsOpacity,
                 mode: mode,
-                geometry: geometry
+                geometry: geometry,
+                distributeStops: distributeStops
             )
         }
     }
@@ -224,6 +289,7 @@ private struct CustomGradientPickerHandle: View {
     let supportsOpacity: Bool
     let mode: NSColorPanel.Mode
     let geometry: GeometryProxy
+    let distributeStops: () -> Void
     let width: CGFloat = 8
     let height: CGFloat = 22
 
@@ -276,20 +342,7 @@ private struct CustomGradientPickerHandle: View {
                             )
                         }
                 )
-                .onTapGesture(count: 2) {
-                    if gradient.stops.count == 1 {
-                        gradient.stops[0].location = 0.5
-                    } else {
-                        let last = CGFloat(gradient.stops.count - 1)
-                        gradient.stops = gradient.sortedStops
-                            .enumerated()
-                            .map { n, stop in
-                                var stop = stop
-                                stop.location = CGFloat(n) / last
-                                return stop
-                            }
-                    }
-                }
+                .onTapGesture(count: 2, perform: distributeStops)
                 .onTapGesture {
                     selectedStop = stop
                 }
@@ -304,9 +357,6 @@ private struct CustomGradientPickerHandle: View {
                 }
                 .onKeyDown(key: .escape) {
                     selectedStop = nil
-                }
-                .onKeyDown(key: .delete) {
-                    deleteSelectedStop()
                 }
         }
     }
@@ -416,18 +466,6 @@ private struct CustomGradientPickerHandle: View {
         }
         cancellables.removeAll()
         NSColorPanel.shared.close()
-    }
-
-    private func deleteSelectedStop() {
-        deactivate()
-        guard
-            let selectedStop,
-            let index = gradient.stops.firstIndex(of: selectedStop)
-        else {
-            return
-        }
-        gradient.stops.remove(at: index)
-        self.selectedStop = nil
     }
 }
 

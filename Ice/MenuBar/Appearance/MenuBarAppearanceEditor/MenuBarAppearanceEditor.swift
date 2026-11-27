@@ -16,6 +16,21 @@ struct MenuBarAppearanceEditor: View {
 
     @State private var confirmsReset = false
 
+    @State private var appearance = SystemAppearance.current
+    @State private var darkWallpaper = SystemAppearance.current == .dark
+    @State private var previewsSystemBar = false
+
+    private var partialKey: WritableKeyPath<MenuBarAppearanceConfigurationV2, MenuBarAppearancePartialConfiguration> {
+        guard appearanceManager.configuration.isDynamic else {
+            return \.staticConfiguration
+        }
+        return appearance == .light ? \.lightModeConfiguration : \.darkModeConfiguration
+    }
+
+    private var partial: Binding<MenuBarAppearancePartialConfiguration> {
+        appearanceManager.bindings.configuration[dynamicMember: partialKey]
+    }
+
     let location: Location
 
     private var mainFormPadding: EdgeInsets {
@@ -61,15 +76,33 @@ struct MenuBarAppearanceEditor: View {
     @ViewBuilder
     private var mainForm: some View {
         IceForm(padding: mainFormPadding) {
+            MenuBarAppearancePreviewCanvas(
+                configuration: appearanceManager.configuration,
+                partial: partial.wrappedValue,
+                inset: appearanceManager.menuBarInsetAmount,
+                darkWallpaper: $darkWallpaper
+            )
             IceSection {
                 isDynamicToggle
+                if appearanceManager.configuration.isDynamic {
+                    Picker("Appearance", selection: $appearance) {
+                        Text(SystemAppearance.light.titleKey).tag(SystemAppearance.light)
+                        Text(SystemAppearance.dark.titleKey).tag(SystemAppearance.dark)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    Toggle("Preview on System Menu Bar", isOn: $previewsSystemBar)
+                        .toggleStyle(.button)
+                }
             }
-            if appearanceManager.configuration.isDynamic {
-                LabeledPartialEditor(appearance: .light)
-                LabeledPartialEditor(appearance: .dark)
-            } else {
-                StaticPartialEditor()
+            IceSection("Presets") {
+                ViewThatFits(in: .horizontal) {
+                    HStack { presetButtons }
+                    VStack(alignment: .leading) { presetButtons }
+                }
             }
+            UnlabeledPartialEditor(configuration: partial)
+                .id(partialKey)
             IceSection("Menu Bar Shape") {
                 shapePicker
                 isInset
@@ -105,6 +138,38 @@ struct MenuBarAppearanceEditor: View {
                 }
                 .controlSize(.large)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+        }
+        .onChange(of: partialKey) {
+            darkWallpaper = appearance == .dark
+            if !appearanceManager.configuration.isDynamic {
+                previewsSystemBar = false
+            }
+        }
+        .onChange(of: previewsSystemBar) {
+            appearanceManager.previewConfiguration = previewsSystemBar ? partial.wrappedValue : nil
+        }
+        .onChange(of: partial.wrappedValue) {
+            if previewsSystemBar {
+                appearanceManager.previewConfiguration = partial.wrappedValue
+            }
+        }
+        .onDisappear {
+            if previewsSystemBar {
+                previewsSystemBar = false
+                appearanceManager.previewConfiguration = nil
+            }
+        }
+    }
+
+    private var presetButtons: some View {
+        ForEach(MenuBarAppearancePreset.allCases, id: \.self) { preset in
+            Button {
+                var configuration = appearanceManager.configuration
+                preset.apply(to: &configuration, partialKey: partialKey)
+                appearanceManager.configuration = configuration
+            } label: {
+                Text(preset.title)
             }
         }
     }
@@ -183,7 +248,7 @@ private struct UnlabeledPartialEditor: View {
                     )
                 }
             }
-            .frame(height: 24)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -222,81 +287,5 @@ private struct UnlabeledPartialEditor: View {
                 Text(verbatim: "3").tag(3.0)
             }
         }
-    }
-}
-
-private struct LabeledPartialEditor: View {
-    @EnvironmentObject var appearanceManager: MenuBarAppearanceManager
-    @State private var currentAppearance = SystemAppearance.current
-    @State private var textFrame = CGRect.zero
-
-    let appearance: SystemAppearance
-
-    var body: some View {
-        IceSection(options: .plain) {
-            labelStack
-        } content: {
-            partialEditor
-        }
-        .onReceive(NSApp.publisher(for: \.effectiveAppearance)) { _ in
-            currentAppearance = .current
-        }
-    }
-
-    @ViewBuilder
-    private var labelStack: some View {
-        HStack {
-            Text(appearance.titleKey)
-                .font(.headline)
-                .onFrameChange(update: $textFrame)
-
-            if currentAppearance != appearance {
-                previewButton
-            }
-        }
-        .frame(height: textFrame.height)
-    }
-
-    @ViewBuilder
-    private var previewButton: some View {
-        switch appearance {
-        case .light:
-            PreviewButton(configuration: appearanceManager.configuration.lightModeConfiguration)
-        case .dark:
-            PreviewButton(configuration: appearanceManager.configuration.darkModeConfiguration)
-        }
-    }
-
-    @ViewBuilder
-    private var partialEditor: some View {
-        switch appearance {
-        case .light:
-            UnlabeledPartialEditor(configuration: appearanceManager.bindings.configuration.lightModeConfiguration)
-        case .dark:
-            UnlabeledPartialEditor(configuration: appearanceManager.bindings.configuration.darkModeConfiguration)
-        }
-    }
-}
-
-private struct StaticPartialEditor: View {
-    @EnvironmentObject var appearanceManager: MenuBarAppearanceManager
-
-    var body: some View {
-        UnlabeledPartialEditor(configuration: appearanceManager.bindings.configuration.staticConfiguration)
-    }
-}
-
-private struct PreviewButton: View {
-    @EnvironmentObject var appearanceManager: MenuBarAppearanceManager
-
-    let configuration: MenuBarAppearancePartialConfiguration
-
-    var body: some View {
-        Button("Hold to Preview") { }
-            .buttonStyle(HoverPillButtonStyle { pressed in
-                appearanceManager.previewConfiguration = pressed ? configuration : nil
-            })
-            .background(.quaternary, in: Capsule())
-            .onDisappear { appearanceManager.previewConfiguration = nil }
     }
 }
