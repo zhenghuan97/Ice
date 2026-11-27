@@ -75,7 +75,7 @@ final class LayoutBarItemView: NSView {
         super.init(frame: CGRect(origin: .zero, size: item.frame.size))
         unregisterDraggedTypes()
 
-        self.toolTip = item.displayName
+        self.toolTip = item.isMovable ? item.displayName : String(localized: "macOS prohibits \"\(item.displayName)\" from being moved.")
         self.isEnabled = item.isMovable
 
         configureCancellables()
@@ -129,6 +129,13 @@ final class LayoutBarItemView: NSView {
                 operation: .sourceOver,
                 fraction: isEnabled ? 1.0 : 0.67
             )
+            if !item.isMovable {
+                let badge = CGRect(x: bounds.maxX - 12, y: bounds.maxY - 12, width: 12, height: 12)
+                NSColor.windowBackgroundColor.setFill()
+                NSBezierPath(ovalIn: badge).fill()
+                NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?
+                    .draw(in: badge.insetBy(dx: 2, dy: 2))
+            }
             if Bridging.responsivity(for: item.ownerPID) == .unresponsive {
                 let warningImage = NSImage.warning
                 let width: CGFloat = 15
@@ -145,6 +152,66 @@ final class LayoutBarItemView: NSView {
                         height: size.height
                     )
                 )
+            }
+        }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard item.isMovable, let appState, let container = superview as? LayoutBarContainer else {
+            return nil
+        }
+        let menu = NSMenu()
+        for name in MenuBarSection.Name.allCases where name != container.section.name {
+            guard appState.menuBarManager.section(withName: name)?.isEnabled == true else {
+                continue
+            }
+            let title = switch name {
+            case .visible: String(localized: "Move to Visible Section")
+            case .hidden: String(localized: "Move to Hidden Section")
+            case .alwaysHidden: String(localized: "Move to Always-Hidden Section")
+            }
+            let entry = menu.addItem(withTitle: title, action: #selector(selectSection(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = name
+        }
+        return menu
+    }
+
+    @objc private func selectSection(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? MenuBarSection.Name else {
+            return
+        }
+        if Bridging.responsivity(for: item.ownerPID) == .unresponsive {
+            provideAlertForUnresponsiveItem().runModal()
+            return
+        }
+        move(to: name)
+    }
+
+    func move(to section: MenuBarSection.Name) {
+        guard let appState, appState.menuBarManager.section(withName: section)?.isEnabled == true else {
+            return
+        }
+        let items = MenuBarItem.getMenuBarItems(onScreenOnly: false, activeSpaceOnly: true)
+        let boundary: MenuBarItemInfo = section == .alwaysHidden ? .alwaysHiddenControlItem : .hiddenControlItem
+        if let anchor = items.first(where: { $0.info == boundary }) {
+            move(to: section == .visible ? .rightOfItem(anchor) : .leftOfItem(anchor))
+        }
+    }
+
+    func move(to destination: MenuBarItemManager.MoveDestination) {
+        guard let appState else {
+            return
+        }
+        Task {
+            try await Task.sleep(for: .milliseconds(25))
+            do {
+                try await appState.itemManager.slowMove(item: item, to: destination)
+                appState.itemManager.removeTempShownItemFromCache(with: item.info)
+            } catch {
+                Logger.layoutBar.error("Error moving menu bar item: \(error)")
+                let alert = NSAlert(error: error)
+                alert.runModal()
             }
         }
     }
@@ -187,6 +254,7 @@ extension LayoutBarItemView: NSDraggingSource {
         // make sure the container doesn't update its arranged views and that items
         // aren't arranged during a dragging session
         if let container = superview as? LayoutBarContainer {
+            oldContainerInfo = container.arrangedViews.firstIndex(of: self).map { (container, $0) }
             container.canSetArrangedViews = false
         }
 
@@ -202,6 +270,7 @@ extension LayoutBarItemView: NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         defer {
             // always remove container info at the end of a session
+            oldContainerInfo?.container.canSetArrangedViews = true
             oldContainerInfo = nil
         }
 
@@ -214,12 +283,15 @@ extension LayoutBarItemView: NSDraggingSource {
 
         // if the drop occurs outside of a container, reinsert the view into its original
         // container at its original index
+        if operation.isEmpty, let container = superview as? LayoutBarContainer {
+            container.arrangedViews.removeAll { $0 === self }
+        }
         if !hasContainer {
             guard let (container, index) = oldContainerInfo else {
                 return
             }
             container.shouldAnimateNextLayoutPass = false
-            container.arrangedViews.insert(self, at: index)
+            container.arrangedViews.insert(self, at: min(index, container.arrangedViews.count))
         }
     }
 }
@@ -229,4 +301,9 @@ extension LayoutBarItemView: NSAccessibilityLayoutItem { }
 // MARK: Layout Bar Item Pasteboard Type
 extension NSPasteboard.PasteboardType {
     static let layoutBarItem = Self("\(Constants.bundleIdentifier).layout-bar-item")
+}
+
+// MARK: - Logger
+private extension Logger {
+    static let layoutBar = Logger(category: "LayoutBar")
 }

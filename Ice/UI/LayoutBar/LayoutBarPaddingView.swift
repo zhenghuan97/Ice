@@ -10,6 +10,8 @@ import Combine
 final class LayoutBarPaddingView: NSView {
     private let container: LayoutBarContainer
 
+    var onTargetChange: ((Bool) -> Void)?
+
     /// The section whose items are represented.
     var section: MenuBarSection {
         container.section
@@ -67,10 +69,13 @@ final class LayoutBarPaddingView: NSView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        container.updateArrangedViewsForDrag(with: sender, phase: .entered)
+        let operation = container.updateArrangedViewsForDrag(with: sender, phase: .entered)
+        onTargetChange?(operation == .move)
+        return operation
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
+        onTargetChange?(false)
         if let sender {
             container.updateArrangedViewsForDrag(with: sender, phase: .exited)
         }
@@ -81,10 +86,12 @@ final class LayoutBarPaddingView: NSView {
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
+        onTargetChange?(false)
         container.updateArrangedViewsForDrag(with: sender, phase: .ended)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onTargetChange?(false)
         defer {
             DispatchQueue.main.async {
                 self.container.canSetArrangedViews = true
@@ -99,50 +106,18 @@ final class LayoutBarPaddingView: NSView {
             if arrangedViews.count == 1 {
                 // dragging source is the only view in the layout bar, so we
                 // need to find a target item
-                let items = MenuBarItem.getMenuBarItems(onScreenOnly: false, activeSpaceOnly: true)
-                let targetItem: MenuBarItem? = switch section.name {
-                case .visible: nil // visible section always has more than 1 item
-                case .hidden: items.first { $0.info == .hiddenControlItem }
-                case .alwaysHidden: items.first { $0.info == .alwaysHiddenControlItem }
-                }
-                if let targetItem {
-                    move(item: draggingSource.item, to: .leftOfItem(targetItem))
-                } else {
-                    Logger.layoutBar.error("No target item for layout bar drag")
-                }
+                draggingSource.move(to: section.name)
             } else if arrangedViews.indices.contains(index + 1) {
                 // we have a view to the right of the dragging source
                 let targetItem = arrangedViews[index + 1].item
-                move(item: draggingSource.item, to: .leftOfItem(targetItem))
+                draggingSource.move(to: .leftOfItem(targetItem))
             } else if arrangedViews.indices.contains(index - 1) {
                 // we have a view to the left of the dragging source
                 let targetItem = arrangedViews[index - 1].item
-                move(item: draggingSource.item, to: .rightOfItem(targetItem))
+                draggingSource.move(to: .rightOfItem(targetItem))
             }
         }
 
         return true
     }
-
-    private func move(item: MenuBarItem, to destination: MenuBarItemManager.MoveDestination) {
-        guard let appState = container.appState else {
-            return
-        }
-        Task {
-            try await Task.sleep(for: .milliseconds(25))
-            do {
-                try await appState.itemManager.slowMove(item: item, to: destination)
-                appState.itemManager.removeTempShownItemFromCache(with: item.info)
-            } catch {
-                Logger.layoutBar.error("Error moving menu bar item: \(error)")
-                let alert = NSAlert(error: error)
-                alert.runModal()
-            }
-        }
-    }
-}
-
-// MARK: - Logger
-private extension Logger {
-    static let layoutBar = Logger(category: "LayoutBar")
 }
