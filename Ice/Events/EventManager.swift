@@ -14,6 +14,16 @@ final class EventManager {
 
     /// Storage for internal observers.
     private var cancellables = Set<AnyCancellable>()
+    private var hoverTask: Task<Void, Never>?
+    private var pendingHoverAction: Bool?
+    private var applicationMenuHitTest: (display: CGDirectDisplayID, owner: pid_t?, expires: Date, frame: CGRect?)?
+
+    private var isAXInteractionActive: Bool {
+        if #available(macOS 26.0, *) {
+            return appState?.itemManager.isPerformingAXInteraction == true
+        }
+        return false
+    }
 
     // MARK: Monitors
 
@@ -21,7 +31,11 @@ final class EventManager {
     private(set) lazy var mouseDownMonitor = UniversalEventMonitor(
         mask: [.leftMouseDown, .rightMouseDown]
     ) { [weak self] event in
-        guard let self else {
+        guard let self, !isAXInteractionActive else {
+            return event
+        }
+        if #available(macOS 26.0, *), isMouseInsideNativeOverflowButton {
+            cancelPendingHover()
             return event
         }
         switch event.type {
@@ -41,7 +55,9 @@ final class EventManager {
     private(set) lazy var mouseUpMonitor = UniversalEventMonitor(
         mask: .leftMouseUp
     ) { [weak self] event in
-        self?.handleLeftMouseUp()
+        if self?.isAXInteractionActive == false {
+            self?.handleLeftMouseUp()
+        }
         return event
     }
 
@@ -49,7 +65,9 @@ final class EventManager {
     private(set) lazy var mouseDraggedMonitor = UniversalEventMonitor(
         mask: .leftMouseDragged
     ) { [weak self] event in
-        self?.handleLeftMouseDragged(with: event)
+        if self?.isAXInteractionActive == false {
+            self?.handleLeftMouseDragged(with: event)
+        }
         return event
     }
 
@@ -98,6 +116,14 @@ final class EventManager {
         var c = Set<AnyCancellable>()
 
         if let appState {
+            if #available(macOS 26.0, *) {
+                appState.itemManager.$isPerformingAXInteraction
+                    .filter { $0 }
+                    .sink { [weak self] _ in
+                        self?.cancelPendingHover()
+                    }
+                    .store(in: &c)
+            }
             if let hiddenSection = appState.menuBarManager.section(withName: .hidden) {
                 // In fullscreen mode, the menu bar slides down from the top on hover. Observe
                 // the frame of the hidden section's control item, which we know will always be
@@ -157,6 +183,9 @@ extension EventManager {
         Task {
             // Short delay helps the toggle action feel more natural.
             try? await Task.sleep(for: .milliseconds(50))
+            if #available(macOS 26.0, *), isAXInteractionActive || isMouseInsideNativeOverflowButton {
+                return
+            }
 
             if NSEvent.modifierFlags == .control {
                 handleShowRightClickMenu()
@@ -212,6 +241,9 @@ extension EventManager {
 
             // Sleep for a bit to give the window under the mouse a chance to focus.
             try? await Task.sleep(for: .seconds(0.25))
+            guard !isAXInteractionActive else {
+                return
+            }
 
             // If clicking caused a space change, don't bother with the window check.
             if Bridging.activeSpaceID != initialSpaceID {
@@ -346,6 +378,10 @@ extension EventManager {
     // MARK: Handle Show On Hover
 
     private func handleShowOnHover() {
+        if #available(macOS 26.0, *) {
+            handleModernHover()
+            return
+        }
         guard let appState else {
             return
         }
@@ -396,6 +432,67 @@ extension EventManager {
         }
     }
 
+    private func cancelPendingHover() {
+        hoverTask?.cancel()
+        hoverTask = nil
+        pendingHoverAction = nil
+    }
+
+    @available(macOS 26.0, *)
+    private func handleModernHover() {
+        guard
+            let appState,
+            !isAXInteractionActive,
+            appState.settingsManager.generalSettingsManager.showOnHover,
+            !appState.isShowOnHoverPrevented,
+            let section = appState.menuBarManager.section(withName: .hidden),
+            !isMouseInsideNativeOverflowButton
+        else {
+            cancelPendingHover()
+            return
+        }
+
+        let shouldShow = section.isHidden
+        let eligible = shouldShow ? isMouseInsideEmptyMenuBarSpace : !isMouseInsideMenuBar && !isMouseInsideIceBar
+        guard eligible else {
+            cancelPendingHover()
+            return
+        }
+        guard pendingHoverAction != shouldShow else {
+            return
+        }
+
+        cancelPendingHover()
+        pendingHoverAction = shouldShow
+        let delay = appState.settingsManager.advancedSettingsManager.showOnHoverDelay
+        hoverTask = Task { [weak self, weak section] in
+            do {
+                try await Task.sleep(for: .seconds(delay))
+            } catch {
+                return
+            }
+            guard let self else {
+                return
+            }
+            defer { cancelPendingHover() }
+            guard
+                !isAXInteractionActive,
+                let section,
+                section.isHidden == shouldShow,
+                appState.settingsManager.generalSettingsManager.showOnHover,
+                !appState.isShowOnHoverPrevented,
+                !isMouseInsideNativeOverflowButton
+            else {
+                return
+            }
+            if shouldShow && isMouseInsideEmptyMenuBarSpace {
+                section.show()
+            } else if !shouldShow && !isMouseInsideMenuBar && !isMouseInsideIceBar {
+                section.hide()
+            }
+        }
+    }
+
     // MARK: Handle Show On Scroll
 
     private func handleShowOnScroll(with event: NSEvent) {
@@ -409,7 +506,11 @@ extension EventManager {
         }
 
         // Make sure the mouse is inside the menu bar.
-        guard isMouseInsideMenuBar else {
+        if #available(macOS 26.0, *) {
+            guard !isAXInteractionActive, isMouseInsideEmptyMenuBarSpace else {
+                return
+            }
+        } else if !isMouseInsideMenuBar {
             return
         }
 
@@ -436,6 +537,9 @@ extension EventManager {
         guard let appState else {
             return nil
         }
+        if #available(macOS 26.0, *), let location = MouseCursor.locationCoreGraphics {
+            return NSScreen.screens.first { CGDisplayBounds($0.displayID).contains(location) } ?? NSScreen.main
+        }
         if appState.isActiveSpaceFullscreen {
             return NSScreen.screenWithMouse ?? NSScreen.main
         } else {
@@ -460,6 +564,11 @@ extension EventManager {
                 return menuBarWindow.frame.contains(mouseLocation)
             }
         } else if let mouseLocation = MouseCursor.locationAppKit {
+            if #available(macOS 26.0, *) {
+                guard mouseLocation.x >= screen.frame.minX, mouseLocation.x < screen.frame.maxX else {
+                    return false
+                }
+            }
             return mouseLocation.y > screen.visibleFrame.maxY && mouseLocation.y <= screen.frame.maxY
         }
         return false
@@ -471,9 +580,24 @@ extension EventManager {
         guard
             let mouseLocation = MouseCursor.locationCoreGraphics,
             let screen = bestScreen,
-            let appState,
-            var applicationMenuFrame = appState.menuBarManager.getApplicationMenuFrame(for: screen.displayID)
+            let appState
         else {
+            return false
+        }
+        let display = screen.displayID
+        let frame: CGRect?
+        if #available(macOS 26.0, *) {
+            let owner = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier
+            if let hit = applicationMenuHitTest, hit.display == display, hit.owner == owner, hit.expires > .now {
+                frame = hit.frame
+            } else {
+                frame = appState.menuBarManager.getApplicationMenuFrame(for: display)
+                applicationMenuHitTest = (display, owner, .now.addingTimeInterval(0.15), frame)
+            }
+        } else {
+            frame = appState.menuBarManager.getApplicationMenuFrame(for: display)
+        }
+        guard var applicationMenuFrame = frame else {
             return false
         }
         applicationMenuFrame.size.width += applicationMenuFrame.origin.x - screen.frame.origin.x
@@ -490,8 +614,20 @@ extension EventManager {
         else {
             return false
         }
+        if #available(macOS 26.0, *) {
+            let frames = appState?.menuBarManager.visibleAXItemFrames(for: screen.displayID) ?? []
+            return frames.contains { $0.contains(mouseLocation) }
+        }
         let menuBarItems = MenuBarItem.getMenuBarItems(on: screen.displayID, onScreenOnly: true, activeSpaceOnly: true)
         return menuBarItems.contains { $0.frame.contains(mouseLocation) }
+    }
+
+    @available(macOS 26.0, *)
+    private var isMouseInsideNativeOverflowButton: Bool {
+        guard let mouseLocation = MouseCursor.locationCoreGraphics else {
+            return false
+        }
+        return AXMenuBarItemProvider.shared.overflowButtonFrames.contains { $0.contains(mouseLocation) }
     }
 
     /// A Boolean value that indicates whether the mouse pointer is within
@@ -513,10 +649,15 @@ extension EventManager {
     /// A Boolean value that indicates whether the mouse pointer is within
     /// the bounds of an empty space in the menu bar.
     var isMouseInsideEmptyMenuBarSpace: Bool {
-        isMouseInsideMenuBar &&
-        !isMouseInsideApplicationMenu &&
-        !isMouseInsideMenuBarItem &&
-        !isMouseInsideNotch
+        if #available(macOS 26.0, *) {
+            return appState?.itemManager.hasInitialAXSnapshot == true &&
+                isMouseInsideMenuBar && !isMouseInsideNativeOverflowButton &&
+                !isMouseInsideMenuBarItem && !isMouseInsideNotch && !isMouseInsideApplicationMenu
+        }
+        return isMouseInsideMenuBar &&
+            !isMouseInsideApplicationMenu &&
+            !isMouseInsideMenuBarItem &&
+            !isMouseInsideNotch
     }
 
     /// A Boolean value that indicates whether the mouse pointer is within

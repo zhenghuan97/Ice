@@ -120,7 +120,7 @@ final class MenuBarItemManager: ObservableObject {
 
     /// Cached window identifiers for the most recent items.
     private var cachedItemWindowIDs = [CGWindowID]()
-    private(set) var isPerformingAXInteraction = false
+    @Published private(set) var isPerformingAXInteraction = false
 
     private var cachedAXItems: [MenuBarItem]?
     var hasInitialAXSnapshot: Bool { cachedAXItems != nil }
@@ -222,6 +222,22 @@ final class MenuBarItemManager: ObservableObject {
             .store(in: &c)
 
         if #available(macOS 26.0, *), let appState {
+            Publishers.Merge3(
+                NSWorkspace.shared.publisher(for: \.menuBarOwningApplication)
+                    .map { $0?.processIdentifier }
+                    .removeDuplicates()
+                    .mapToVoid(),
+                NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification).mapToVoid(),
+                NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification).mapToVoid()
+            )
+            .debounce(for: 0.15, scheduler: DispatchQueue.main)
+            .sink { [weak self] in
+                Task {
+                    await self?.cacheItemsIfNeeded()
+                }
+            }
+            .store(in: &c)
+
             let controls = appState.menuBarManager.sections.map(\.controlItem)
             let changes = controls.flatMap { control in
                 [

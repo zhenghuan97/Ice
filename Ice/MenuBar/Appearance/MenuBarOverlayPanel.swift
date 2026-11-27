@@ -71,6 +71,7 @@ final class MenuBarOverlayPanel: NSPanel {
 
     /// The context that manages panel update tasks.
     private let updateTaskContext = UpdateTaskContext()
+    private var wallpaperCaptureTask: Task<Void, Never>?
 
     /// The shared app state.
     private(set) weak var appState: AppState?
@@ -118,6 +119,10 @@ final class MenuBarOverlayPanel: NSPanel {
                 guard let self else {
                     return
                 }
+                if #available(macOS 26.0, *) {
+                    insertUpdateFlag(.desktopWallpaper)
+                    return
+                }
                 updateTaskContext.setTask(for: .desktopWallpaper, timeout: .seconds(5)) {
                     while true {
                         try Task.checkCancellation()
@@ -143,6 +148,10 @@ final class MenuBarOverlayPanel: NSPanel {
                 let self,
                 let appState
             else {
+                return
+            }
+            if #available(macOS 26.0, *) {
+                scheduleApplicationMenuFrameUpdate()
                 return
             }
             let displayID = owningScreen.displayID
@@ -236,6 +245,23 @@ final class MenuBarOverlayPanel: NSPanel {
             .store(in: &c)
 
         if let appState {
+            if #available(macOS 26.0, *) {
+                appState.itemManager.$isPerformingAXInteraction
+                    .removeDuplicates()
+                    .receive(on: DispatchQueue.main)
+                    .dropFirst()
+                    .sink { [weak self] isInteracting in
+                        guard let self, !isInteracting else {
+                            return
+                        }
+                        if isVisible {
+                            updateFlags = [.applicationMenuFrame, .desktopWallpaper]
+                        } else {
+                            needsShow = true
+                        }
+                    }
+                    .store(in: &c)
+            }
             appState.menuBarManager.$isMenuBarHiddenBySystem
                 .sink { [weak self] isHidden in
                     self?.alphaValue = isHidden ? 0 : 1
@@ -244,6 +270,17 @@ final class MenuBarOverlayPanel: NSPanel {
         }
 
         cancellables = c
+    }
+
+    @available(macOS 26.0, *)
+    private func scheduleApplicationMenuFrameUpdate() {
+        updateTaskContext.setTask(for: .applicationMenuFrame, timeout: .seconds(1)) { [weak self] in
+            // The menu tree can settle a little after the menu owner changes.
+            for delay in [80, 170] {
+                try await Task.sleep(for: .milliseconds(delay))
+                self?.insertUpdateFlag(.applicationMenuFrame)
+            }
+        }
     }
 
     /// Inserts the given update flag into the panel's current list of update flags.
@@ -271,6 +308,15 @@ final class MenuBarOverlayPanel: NSPanel {
             return nil
         }
         let owningDisplay = owningScreen.displayID
+        if #available(macOS 26.0, *) {
+            guard
+                !appState.itemManager.isPerformingAXInteraction,
+                WindowInfo.getMenuBarWindow(from: windows, for: owningDisplay) != nil
+            else {
+                return nil
+            }
+            return owningDisplay
+        }
         guard appState.menuBarManager.hasValidMenuBar(in: windows, for: owningDisplay) else {
             Logger.overlayPanel.debug("No valid menu bar found. \(actionMessage)")
             return nil
@@ -292,6 +338,10 @@ final class MenuBarOverlayPanel: NSPanel {
     /// Stores the area of the desktop wallpaper that is under the menu bar
     /// of the given display.
     private func updateDesktopWallpaper(for display: CGDirectDisplayID, with windows: [WindowInfo]) {
+        if #available(macOS 26.0, *) {
+            captureWallpaperStrip(for: display)
+            return
+        }
         guard
             let wallpaperWindow = WindowInfo.getWallpaperWindow(from: windows, for: display),
             let menuBarWindow = WindowInfo.getMenuBarWindow(from: windows, for: display)
@@ -301,6 +351,32 @@ final class MenuBarOverlayPanel: NSPanel {
         let wallpaper = ScreenCapture.captureWindow(wallpaperWindow.windowID, screenBounds: menuBarWindow.frame)
         if desktopWallpaper?.dataProvider?.data != wallpaper?.dataProvider?.data {
             desktopWallpaper = wallpaper
+        }
+    }
+
+    @available(macOS 26.0, *)
+    private func captureWallpaperStrip(for display: CGDirectDisplayID) {
+        guard wallpaperCaptureTask == nil, isVisible, appState?.menuBarManager.isMenuBarHiddenBySystem == false else {
+            return
+        }
+        wallpaperCaptureTask = Task { [weak self] in
+            let capture = await ScreenCapture.captureWallpaperStrip(for: display)
+            guard let self else {
+                return
+            }
+            wallpaperCaptureTask = nil
+            guard
+                isVisible,
+                let appState,
+                !appState.itemManager.isPerformingAXInteraction,
+                !appState.isActiveSpaceFullscreen
+            else {
+                return
+            }
+            let wallpaper = capture?.image
+            if desktopWallpaper?.dataProvider?.data != wallpaper?.dataProvider?.data {
+                desktopWallpaper = wallpaper
+            }
         }
     }
 
@@ -325,6 +401,10 @@ final class MenuBarOverlayPanel: NSPanel {
 
         guard appState.appearanceManager.overlayPanels.contains(self) else {
             Logger.overlayPanel.warning("Overlay panel \(self) not retained")
+            return
+        }
+
+        if #available(macOS 26.0, *), appState.itemManager.isPerformingAXInteraction {
             return
         }
 
@@ -392,6 +472,31 @@ private final class MenuBarOverlayPanelContentView: NSView {
                     .removeDuplicates()
                     .assign(to: &$previewConfiguration)
 
+                if #available(macOS 26.0, *) {
+                    Publishers.CombineLatest(
+                        overlayPanel.$isDraggingMenuBarItem,
+                        appState.itemManager.$isPerformingAXInteraction
+                    )
+                    .map { $0 || $1 }
+                    .removeDuplicates()
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] isInteracting in
+                        self?.animator().alphaValue = isInteracting ? 0 : 1
+                        if !isInteracting {
+                            self?.needsDisplay = true
+                        }
+                    }
+                    .store(in: &c)
+
+                    appState.itemManager.$itemCache
+                        .removeDuplicates()
+                        .receive(on: DispatchQueue.main)
+                        .sink { [weak self] _ in
+                            self?.invalidateMenuBarGeometry()
+                        }
+                        .store(in: &c)
+                }
+
                 for section in appState.menuBarManager.sections {
                     // Redraw whenever the window frame of a control item changes.
                     //
@@ -404,7 +509,7 @@ private final class MenuBarOverlayPanelContentView: NSView {
                     section.controlItem.$windowFrame
                         .receive(on: DispatchQueue.main)
                         .sink { [weak self] _ in
-                            self?.needsDisplay = true
+                            self?.invalidateMenuBarGeometry()
                         }
                         .store(in: &c)
 
@@ -416,23 +521,26 @@ private final class MenuBarOverlayPanelContentView: NSView {
                     section.controlItem.$isVisible
                         .receive(on: DispatchQueue.main)
                         .sink { [weak self] _ in
-                            self?.needsDisplay = true
+                            self?.invalidateMenuBarGeometry()
                         }
                         .store(in: &c)
                 }
             }
 
-            // Fade out whenever a menu bar item is being dragged.
-            overlayPanel.$isDraggingMenuBarItem
-                .removeDuplicates()
-                .sink { [weak self] isDragging in
-                    if isDragging {
-                        self?.animator().alphaValue = 0
-                    } else {
-                        self?.animator().alphaValue = 1
+            // Modern overlays also fade during scripted AX interactions.
+            if #unavailable(macOS 26.0) {
+                // Fade out whenever a menu bar item is being dragged.
+                overlayPanel.$isDraggingMenuBarItem
+                    .removeDuplicates()
+                    .sink { [weak self] isDragging in
+                        if isDragging {
+                            self?.animator().alphaValue = 0
+                        } else {
+                            self?.animator().alphaValue = 1
+                        }
                     }
-                }
-                .store(in: &c)
+                    .store(in: &c)
+            }
             // Redraw whenever the application menu frame changes.
             overlayPanel.$applicationMenuFrame
                 .sink { [weak self] _ in
@@ -456,6 +564,13 @@ private final class MenuBarOverlayPanelContentView: NSView {
             .store(in: &c)
 
         cancellables = c
+    }
+
+    private func invalidateMenuBarGeometry() {
+        if #available(macOS 26.0, *), overlayPanel?.appState?.itemManager.isPerformingAXInteraction == true {
+            return
+        }
+        needsDisplay = true
     }
 
     /// Returns a path in the given rectangle, with the given end caps,
@@ -570,6 +685,21 @@ private final class MenuBarOverlayPanelContentView: NSView {
             return CGRect(x: rect.minX, y: rect.minY, width: maxX, height: rect.height)
         }()
         let trailingPathBounds: CGRect = {
+            if #available(macOS 26.0, *), let manager = overlayPanel?.appState?.menuBarManager {
+                let displayBounds = CGDisplayBounds(screen.displayID)
+                let overflowButtons = AXMenuBarItemProvider.shared.overflowButtonFrames.filter { displayBounds.contains($0) }
+                let frames = manager.visibleAXItemFrames(for: screen.displayID) + overflowButtons
+                guard let left = frames.map(\.minX).min(), let right = frames.map(\.maxX).max() else {
+                    return .zero
+                }
+                let padding: CGFloat = shouldInset ? 4 : 7
+                let minX = max(rect.minX, left - displayBounds.minX - padding)
+                let maxX = min(rect.maxX, right - displayBounds.minX + padding)
+                guard minX < maxX else {
+                    return .zero
+                }
+                return CGRect(x: minX, y: rect.minY, width: maxX - minX, height: rect.height)
+            }
             let items = MenuBarItem.getMenuBarItems(on: screen.displayID, onScreenOnly: true, activeSpaceOnly: false)
             guard !items.isEmpty else {
                 return .zero

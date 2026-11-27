@@ -322,6 +322,31 @@ final class MenuBarManager: ObservableObject {
         }
     }
 
+    /// Current menu extra and control icon geometry in Quartz screen coordinates.
+    @available(macOS 26.0, *)
+    func visibleAXItemFrames(for display: CGDirectDisplayID) -> [CGRect] {
+        let displayBounds = CGDisplayBounds(display)
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let frames = AXMenuBarItemProvider.shared.items.compactMap { item -> CGRect? in
+            guard item.ownerPID != pid, !item.isOverflowed else {
+                return nil
+            }
+            return item.axFrame
+        }
+        let controls = sections.compactMap { section -> CGRect? in
+            let control = section.controlItem
+            guard
+                !control.isSectionDivider || (control.state == .showItems && control.isVisible)
+            else {
+                return nil
+            }
+            return control.frame
+        }
+        return (frames + controls).filter {
+            !$0.isEmpty && displayBounds.contains(CGPoint(x: $0.midX, y: $0.midY))
+        }
+    }
+
     /// Returns the frame of the application menu for the given display.
     func getApplicationMenuFrame(for displayID: CGDirectDisplayID) -> CGRect? {
         let displayBounds = CGDisplayBounds(displayID)
