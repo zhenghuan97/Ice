@@ -3,83 +3,83 @@
 //  Ice
 //
 
-import Combine
 import SwiftUI
 
 @MainActor
 final class HotkeyRecorderModel: ObservableObject {
-    @EnvironmentObject private var appState: AppState
+    struct Conflict {
+        let source: Hotkey
+        let target: Hotkey
+        let combination: KeyCombination
+    }
 
-    @Published private(set) var isRecording = false
-
+    @Published private(set) var recording: Hotkey?
+    @Published var conflict: Conflict?
     @Published var isPresentingReservedByMacOSError = false
 
-    let hotkey: Hotkey
+    private var bindings = [Hotkey]()
+    private var suspended = [Hotkey]()
 
     private lazy var monitor = LocalEventMonitor(mask: .keyDown) { [weak self] event in
-        guard let self else {
+        guard let self, let recording else {
             return event
         }
-        handleKeyDown(event: event)
+        handleKeyDown(event, for: recording)
         return nil
     }
 
-    private var cancellables = Set<AnyCancellable>()
-
-    init(hotkey: Hotkey) {
-        self.hotkey = hotkey
-        configureCancellables()
-    }
-
-    private func configureCancellables() {
-        var c = Set<AnyCancellable>()
-
-        hotkey.objectWillChange
-            .sink { [weak self] in
-                self?.objectWillChange.send()
-            }
-            .store(in: &c)
-
-        cancellables = c
-    }
-
-    func startRecording() {
-        guard !isRecording else {
-            return
-        }
-        hotkey.disable()
+    func startRecording(_ hotkey: Hotkey, among bindings: [Hotkey]) {
+        stopRecording()
+        self.bindings = bindings
+        // Registered global hotkeys consume the key-down before the local monitor sees it.
+        suspended = bindings.filter(\.isEnabled)
+        suspended.forEach { $0.disable() }
+        recording = hotkey
         monitor.start()
-        isRecording = true
     }
 
     func stopRecording() {
-        guard isRecording else {
+        guard recording != nil else {
             return
         }
         monitor.stop()
-        hotkey.enable()
-        isRecording = false
+        suspended.forEach { $0.enable() }
+        suspended.removeAll()
+        bindings.removeAll()
+        recording = nil
     }
 
-    private func handleKeyDown(event: NSEvent) {
-        let keyCombination = KeyCombination(event: event)
-        guard !keyCombination.modifiers.isEmpty else {
-            if keyCombination.key == .escape {
+    func replace(_ conflict: Conflict) {
+        if conflict.source.keyCombination == conflict.combination {
+            conflict.source.keyCombination = nil
+        }
+        conflict.target.keyCombination = conflict.combination
+        self.conflict = nil
+    }
+
+    private func handleKeyDown(_ event: NSEvent, for hotkey: Hotkey) {
+        let combination = KeyCombination(event: event)
+        guard !combination.modifiers.isEmpty else {
+            if combination.key == .escape {
                 stopRecording()
             } else {
                 NSSound.beep()
             }
             return
         }
-        guard keyCombination.modifiers != .shift else {
+        guard combination.modifiers != .shift else {
             NSSound.beep()
             return
         }
-        guard !keyCombination.isReservedBySystem else {
+        if combination.isReservedBySystem {
+            stopRecording()
             isPresentingReservedByMacOSError = true
-            return
+        } else if let source = bindings.first(where: { $0 !== hotkey && $0.keyCombination == combination }) {
+            stopRecording()
+            conflict = Conflict(source: source, target: hotkey, combination: combination)
+        } else {
+            stopRecording()
+            hotkey.keyCombination = combination
         }
-        hotkey.keyCombination = keyCombination
-        stopRecording()
     }
 }

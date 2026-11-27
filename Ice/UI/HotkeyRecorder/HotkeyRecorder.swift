@@ -5,155 +5,60 @@
 
 import SwiftUI
 
-struct HotkeyRecorder<Label: View>: View {
-    @StateObject private var model: HotkeyRecorderModel
+struct HotkeyRecorder: View {
+    @ObservedObject var model: HotkeyRecorderModel
+    @ObservedObject var hotkey: Hotkey
+    let bindings: [Hotkey]
 
-    private let label: Label
-
-    init(hotkey: Hotkey, @ViewBuilder label: () -> Label) {
-        self._model = StateObject(wrappedValue: HotkeyRecorderModel(hotkey: hotkey))
-        self.label = label()
+    private var isRecording: Bool {
+        model.recording === hotkey
     }
 
     var body: some View {
-        IceLabeledContent {
+        IceLabeledContent(hotkey.action.recorderTitle) {
             HStack(spacing: 1) {
-                leadingSegment
-                trailingSegment
-            }
-            .frame(width: 132, height: 24)
-            .alignmentGuide(.firstTextBaseline) { dimension in
-                dimension[VerticalAlignment.center]
-            }
-        } label: {
-            label
-                .alignmentGuide(.firstTextBaseline) { dimension in
-                    dimension[VerticalAlignment.center]
+                Button {
+                    model.startRecording(hotkey, among: bindings)
+                } label: {
+                    leadingLabel
+                        .padding(.horizontal, 9)
+                        .frame(minWidth: 107, minHeight: 24)
                 }
-        }
-        .alert(
-            "Hotkey is reserved by macOS",
-            isPresented: $model.isPresentingReservedByMacOSError
-        ) {
-            Button("OK") {
-                model.isPresentingReservedByMacOSError = false
+                Button {
+                    if isRecording {
+                        model.stopRecording()
+                    } else if hotkey.keyCombination != nil {
+                        model.stopRecording()
+                        hotkey.keyCombination = nil
+                    } else {
+                        model.startRecording(hotkey, among: bindings)
+                    }
+                } label: {
+                    Image(systemName: isRecording ? "escape" : (hotkey.keyCombination == nil ? "record.circle" : "xmark.circle.fill"))
+                        .frame(width: 24, height: 24)
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .frame(minWidth: 132)
+            .fixedSize(horizontal: true, vertical: false)
+            .background(Color.accentColor.opacity(isRecording ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 6))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(Color.accentColor.opacity(isRecording ? 0.65 : 0))
+                    .allowsHitTesting(false)
             }
         }
     }
 
     @ViewBuilder
-    private var leadingSegment: some View {
-        Button {
-            model.startRecording()
-        } label: {
-            leadingSegmentLabel
-        }
-        .buttonStyle(
-            HotkeyRecorderSegmentButtonStyle(
-                segment: .leading,
-                isHighlighted: model.isRecording
-            )
-        )
-    }
-
-    @ViewBuilder
-    private var trailingSegment: some View {
-        Button {
-            if model.isRecording {
-                model.stopRecording()
-            } else if model.hotkey.isEnabled {
-                model.hotkey.keyCombination = nil
-            } else {
-                model.startRecording()
-            }
-        } label: {
-            trailingSegmentLabel
-        }
-        .buttonStyle(
-            HotkeyRecorderSegmentButtonStyle(
-                segment: .trailing,
-                isHighlighted: false
-            )
-        )
-        .aspectRatio(1, contentMode: .fit)
-    }
-
-    @ViewBuilder
-    private var leadingSegmentLabel: some View {
-        if model.isRecording {
+    private var leadingLabel: some View {
+        if isRecording {
             Text("Type Hotkey")
-        } else if model.hotkey.isEnabled {
-            if let keyCombination = model.hotkey.keyCombination {
-                HStack(spacing: 0) {
-                    Text(keyCombination.modifiers.symbolicValue)
-                    Text(keyCombination.key.stringValue.capitalized)
-                }
-            } else {
-                Text("ERROR")
-            }
+        } else if let combination = hotkey.keyCombination {
+            Text(verbatim: combination.modifiers.symbolicValue + combination.key.stringValue.capitalized)
         } else {
             Text("Record Hotkey")
         }
-    }
-
-    @ViewBuilder
-    private var trailingSegmentLabel: some View {
-        let symbolString = if model.isRecording {
-            "escape"
-        } else if model.hotkey.isEnabled {
-            "xmark.circle.fill"
-        } else {
-            "record.circle"
-        }
-        Image(systemName: symbolString)
-            .resizable()
-            .aspectRatio(contentMode: .fill)
-            .padding(2)
-    }
-}
-
-private struct HotkeyRecorderSegmentButtonStyle: PrimitiveButtonStyle {
-    enum Segment {
-        case leading
-        case trailing
-    }
-
-    @State private var frame = CGRect.zero
-    @State private var isPressed = false
-
-    var segment: Segment
-    var isHighlighted: Bool
-
-    private var radii: RectangleCornerRadii {
-        switch segment {
-        case .leading:
-            RectangleCornerRadii(topLeading: 5, bottomLeading: 5)
-        case .trailing:
-            RectangleCornerRadii(bottomTrailing: 5, topTrailing: 5)
-        }
-    }
-
-    func makeBody(configuration: Configuration) -> some View {
-        UnevenRoundedRectangle(cornerRadii: radii, style: .circular)
-            .fill(isHighlighted || isPressed ? .tertiary : .quaternary)
-            .overlay {
-                configuration.label
-                    .lineLimit(1)
-                    .foregroundStyle(.primary)
-                    .padding(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
-            }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        isPressed = frame.contains(value.location)
-                    }
-                    .onEnded { value in
-                        isPressed = false
-                        if frame.contains(value.location) {
-                            configuration.trigger()
-                        }
-                    }
-            )
-            .onFrameChange(update: $frame)
     }
 }

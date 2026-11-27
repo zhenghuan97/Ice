@@ -109,27 +109,6 @@ struct GeneralSettingsPane: View {
     }
 
     @ViewBuilder
-    private func menuItem(for imageSet: ControlItemImageSet) -> some View {
-        Label {
-            Text(imageSet.name.localizedName)
-        } icon: {
-            if let nsImage = imageSet.hidden.nsImage(for: appState) {
-                switch imageSet.name {
-                case .custom:
-                    Image(size: CGSize(width: 18, height: 18)) { context in
-                        context.draw(
-                            Image(nsImage: nsImage),
-                            in: context.clipBoundingRect
-                        )
-                    }
-                default:
-                    Image(nsImage: nsImage)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
     private var iceIconOptions: some View {
         Toggle("Show Ice icon", isOn: manager.bindings.showIceIcon)
             .annotation {
@@ -138,35 +117,8 @@ struct GeneralSettingsPane: View {
                 }
             }
         if manager.showIceIcon {
-            IceMenu("Ice icon") {
-                Picker("Ice icon", selection: manager.bindings.iceIcon) {
-                    ForEach(ControlItemImageSet.userSelectableIceIcons) { imageSet in
-                        Button {
-                            manager.iceIcon = imageSet
-                        } label: {
-                            menuItem(for: imageSet)
-                        }
-                        .tag(imageSet)
-                    }
-                    if let lastCustomIceIcon = manager.lastCustomIceIcon {
-                        Button {
-                            manager.iceIcon = lastCustomIceIcon
-                        } label: {
-                            menuItem(for: lastCustomIceIcon)
-                        }
-                        .tag(lastCustomIceIcon)
-                    }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-
-                Divider()
-
-                Button("Choose image…") {
-                    isImportingCustomIceIcon = true
-                }
-            } title: {
-                menuItem(for: manager.iceIcon)
+            IceIconPickerView(manager: manager) {
+                isImportingCustomIceIcon = true
             }
             .annotation("Choose a custom icon to show in the menu bar")
             .fileImporter(
