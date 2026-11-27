@@ -3,6 +3,8 @@
 //  Ice
 //
 
+import SwiftUI
+
 /// A named set of images that are used by control items.
 ///
 /// An image set contains images for a control item in both the hidden and visible states.
@@ -16,6 +18,19 @@ struct ControlItemImageSet: Codable, Hashable, Identifiable {
         case iceCube = "Ice Cube"
         case sunglasses = "Sunglasses"
         case custom = "Custom"
+
+        var localizedName: LocalizedStringKey {
+            switch self {
+            case .arrow: LocalizedStringKey("Arrow")
+            case .chevron: LocalizedStringKey("Chevron")
+            case .door: LocalizedStringKey("Door")
+            case .dot: LocalizedStringKey("Dot")
+            case .ellipsis: LocalizedStringKey("Ellipsis")
+            case .iceCube: LocalizedStringKey("Ice Cube")
+            case .sunglasses: LocalizedStringKey("Sunglasses")
+            case .custom: LocalizedStringKey("Custom")
+            }
+        }
     }
 
     let name: Name
