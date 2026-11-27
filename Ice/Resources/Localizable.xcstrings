@@ -121,6 +121,16 @@
         }
       }
     },
+    "App language" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用语言"
+          }
+        }
+      }
+    },
     "Apply" : {
       "localizations" : {
         "zh-Hans" : {
@@ -137,6 +147,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "根据当前系统外观应用不同的设置"
+          }
+        }
+      }
+    },
+    "Apply menu bar item spacing?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用菜单栏项目间距？"
           }
         }
       }
@@ -187,6 +207,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "箭头"
+          }
+        }
+      }
+    },
+    "Auto Rehide" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动重新隐藏"
           }
         }
       }
@@ -261,6 +291,16 @@
         }
       }
     },
+    "Cancel" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消"
+          }
+        }
+      }
+    },
     "Check for Updates" : {
       "localizations" : {
         "zh-Hans" : {
@@ -321,6 +361,16 @@
         }
       }
     },
+    "Clear search" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除搜索"
+          }
+        }
+      }
+    },
     "Click inside an empty area of the menu bar to show hidden menu bar items" : {
       "localizations" : {
         "zh-Hans" : {
@@ -337,6 +387,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "点按项目"
+          }
+        }
+      }
+    },
+    "Click the bar to add a stop · Double-click a stop to distribute · Press Delete to remove" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按渐变条添加色标 · 连按两下色标以均匀分布 · 按 Delete 键移除所选色标"
           }
         }
       }
@@ -571,6 +631,16 @@
         }
       }
     },
+    "English" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "English"
+          }
+        }
+      }
+    },
     "Event operation timed out for \"%@\"" : {
       "localizations" : {
         "zh-Hans" : {
@@ -781,6 +851,16 @@
         }
       }
     },
+    "Ice Bar" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ice Bar"
+          }
+        }
+      }
+    },
     "Ice Cube" : {
       "localizations" : {
         "zh-Hans" : {
@@ -871,6 +951,16 @@
         }
       }
     },
+    "Ice will restart apps with menu bar items. Some apps may need to be reopened manually." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ice 将重新启动含有菜单栏项目的应用。你可能需要手动重新打开部分应用。"
+          }
+        }
+      }
+    },
     "Insert divider items (%@) between sections" : {
       "localizations" : {
         "zh-Hans" : {
@@ -931,12 +1021,32 @@
         }
       }
     },
+    "Language" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语言"
+          }
+        }
+      }
+    },
     "Last checked: %@" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "上次检查：%@"
+          }
+        }
+      }
+    },
+    "Launch at login" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录时启动"
           }
         }
       }
@@ -987,6 +1097,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "菜单栏外观"
+          }
+        }
+      }
+    },
+    "Menu Bar Item Spacing" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "菜单栏项目间距"
           }
         }
       }
@@ -1107,6 +1227,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "音乐识别"
+          }
+        }
+      }
+    },
+    "Never" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "永不"
+          }
+        }
+      }
+    },
+    "No items in this section" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此分区没有项目"
+          }
+        }
+      }
+    },
+    "No matching items" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配的项目"
           }
         }
       }
@@ -1331,12 +1481,52 @@
         }
       }
     },
+    "Reset menu bar appearance?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还原菜单栏外观？"
+          }
+        }
+      }
+    },
     "Reset to the default spacing" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复默认间距"
+          }
+        }
+      }
+    },
+    "Restart Ice" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新启动 Ice"
+          }
+        }
+      }
+    },
+    "Restart Ice to apply the language change." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新启动 Ice 以应用语言更改。"
+          }
+        }
+      }
+    },
+    "Restart Later" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "稍后重新启动"
           }
         }
       }
@@ -1561,6 +1751,16 @@
         }
       }
     },
+    "Simplified Chinese" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "简体中文"
+          }
+        }
+      }
+    },
     "Smart" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1621,6 +1821,16 @@
         }
       }
     },
+    "Startup & Icon" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动与图标"
+          }
+        }
+      }
+    },
     "Strategy" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1647,6 +1857,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "支持 Ice"
+          }
+        }
+      }
+    },
+    "System Default" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随系统"
           }
         }
       }
@@ -1741,6 +1961,16 @@
         }
       }
     },
+    "This resets both light and dark appearance settings." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浅色和深色外观设置都将恢复为默认值。"
+          }
+        }
+      }
+    },
     "Time Machine" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1827,6 +2057,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "末端形状"
+          }
+        }
+      }
+    },
+    "Trigger Behavior" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "触发方式"
           }
         }
       }
@@ -2007,6 +2247,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "右键点按"
+          }
+        }
+      }
+    },
+    "↑↓ Select · ⌥↩ Right-click" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "↑↓ 选择 · ⌥↩ 右键点按"
           }
         }
       }

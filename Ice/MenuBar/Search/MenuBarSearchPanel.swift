@@ -292,7 +292,7 @@ private struct MenuBarSearchContentView: View {
             guard !sectionItems.isEmpty else { return }
 
             let headerItem = ListItem.header(id: .header(section)) {
-                Text(section.searchTitle)
+                Text(section.localizedDisplayString)
                     .fontWeight(.semibold)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -307,7 +307,13 @@ private struct MenuBarSearchContentView: View {
                     MenuBarSearchItemView(item: item, section: section)
                 }
                 let app = item.owningApplication
-                let aliases = [item.title, item.ownerName, app?.localizedName, app?.bundleURL?.deletingPathExtension().lastPathComponent]
+                let aliases = [
+                    item.englishDisplayName,
+                    item.title,
+                    item.ownerName,
+                    app?.localizedName,
+                    app?.bundleURL?.deletingPathExtension().lastPathComponent,
+                ]
                 items.append((listItem, item.displayName, aliases.compactMap { $0 }))
             }
         }
@@ -441,7 +447,7 @@ private struct MenuBarSearchItemView: View {
             }
             Text(item.displayName)
             Spacer()
-            Text(section.searchTitle)
+            Text(section.localizedDisplayString)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 7)
@@ -472,16 +478,6 @@ private struct MenuBarSearchItemView: View {
                 Image(nsImage: image)
                     .frame(height: 24)
             }
-        }
-    }
-}
-
-private extension MenuBarSection.Name {
-    var searchTitle: LocalizedStringKey {
-        switch self {
-        case .visible: "Visible"
-        case .hidden: "Hidden"
-        case .alwaysHidden: "Always-Hidden"
         }
     }
 }
