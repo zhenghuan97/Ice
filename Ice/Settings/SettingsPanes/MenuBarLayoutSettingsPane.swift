@@ -8,8 +8,6 @@ import SwiftUI
 struct MenuBarLayoutSettingsPane: View {
     @EnvironmentObject var appState: AppState
 
-    @State private var isRefreshing = false
-
     @State private var hasScreenRecordingPermission = ScreenCapture.cachedCheckPermissions()
 
     var body: some View {
@@ -21,67 +19,7 @@ struct MenuBarLayoutSettingsPane: View {
         } else if appState.menuBarManager.isMenuBarHiddenBySystemUserDefaults {
             cannotArrange
         } else {
-            IceForm(alignment: .leading, spacing: 20) {
-                header
-                layoutBars
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Drag to arrange your menu bar items")
-                    .font(.title2)
-                Text("Drag items between sections or right-click an item to move it.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button {
-                isRefreshing = true
-                Task {
-                    defer { isRefreshing = false }
-                    await appState.itemManager.cacheItemsIfNeeded()
-                    await appState.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases)
-                    try? await Task.sleep(for: .milliseconds(350))
-                }
-            } label: {
-                HStack {
-                    if isRefreshing {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    Text("Refresh")
-                }
-            }
-            .disabled(isRefreshing)
-        }
-    }
-
-    private var layoutBars: some View {
-        ForEach(MenuBarSection.Name.allCases, id: \.self) { name in
-            if name == .alwaysHidden && !appState.settingsManager.advancedSettingsManager.enableAlwaysHiddenSection {
-                IceGroupBox {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(name.localizedDisplayString).font(.headline)
-                            Text("Keep rarely used items hidden when you show the hidden section.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Enable always-hidden section") {
-                            appState.settingsManager.advancedSettingsManager.enableAlwaysHiddenSection = true
-                        }
-                    }
-                }
-            } else if let section = appState.menuBarManager.section(withName: name), section.isEnabled {
-                SectionCard(section: section, manager: appState.itemManager)
-                    .environmentObject(appState.imageCache)
-            }
+            LayoutContent(manager: appState.itemManager)
         }
     }
 
@@ -111,6 +49,134 @@ struct MenuBarLayoutSettingsPane: View {
             }
         }
         .padding()
+    }
+
+    private struct LayoutContent: View {
+        @EnvironmentObject var appState: AppState
+        @ObservedObject var manager: MenuBarItemManager
+
+        @State private var isRefreshing = false
+        @State private var hasAttemptedRefresh = false
+
+        private var showsDiagnosticCard: Bool {
+            manager.itemCache.managedItems.isEmpty && manager.lastCacheError != nil
+        }
+
+        var body: some View {
+            IceForm(alignment: .leading, spacing: 20) {
+                header
+                if let error = manager.lastCacheError, showsDiagnosticCard {
+                    diagnosticCard(for: error)
+                } else {
+                    layoutBars
+                }
+            }
+        }
+
+        @ViewBuilder
+        private var header: some View {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Drag to arrange your menu bar items")
+                        .font(.title2)
+                    Text("Drag items between sections or right-click an item to move it.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(action: refresh) {
+                    HStack {
+                        if isRefreshing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        Text("Refresh")
+                    }
+                }
+                .disabled(isRefreshing)
+            }
+        }
+
+        private var layoutBars: some View {
+            ForEach(MenuBarSection.Name.allCases, id: \.self) { name in
+                if name == .alwaysHidden && !appState.settingsManager.advancedSettingsManager.enableAlwaysHiddenSection {
+                    IceGroupBox {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(name.localizedDisplayString).font(.headline)
+                                Text("Keep rarely used items hidden when you show the hidden section.")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Enable always-hidden section") {
+                                appState.settingsManager.advancedSettingsManager.enableAlwaysHiddenSection = true
+                            }
+                        }
+                    }
+                } else if let section = appState.menuBarManager.section(withName: name), section.isEnabled {
+                    SectionCard(section: section, manager: manager)
+                        .environmentObject(appState.imageCache)
+                }
+            }
+        }
+
+        @ViewBuilder
+        private func diagnosticCard(for error: MenuBarItemManager.CacheError) -> some View {
+            IceGroupBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label {
+                        Text("Unable to read menu bar items")
+                            .font(.headline)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
+                    Text(diagnosticMessage(for: error))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if hasAttemptedRefresh {
+                        Text("Still unable to read menu bar items after refreshing.")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                    }
+                    Button(action: refresh) {
+                        HStack(spacing: 6) {
+                            if isRefreshing {
+                                ProgressView().controlSize(.small)
+                            }
+                            Text("Check Again")
+                        }
+                    }
+                    .disabled(isRefreshing)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+
+        private func diagnosticMessage(for error: MenuBarItemManager.CacheError) -> LocalizedStringKey {
+            switch error {
+            case .noMenuBarItemsDetected:
+                "Ice couldn’t read the current menu bar items. This is usually caused by menu bar window changes in this version of macOS."
+            case .missingHiddenControlItem:
+                "Ice couldn’t find its hidden section control item in the menu bar. This may be caused by menu bar window changes in this version of macOS."
+            case .controlItemOrderFailed:
+                "Ice couldn’t verify the order of its menu bar control items."
+            }
+        }
+
+        private func refresh() {
+            isRefreshing = true
+            Task {
+                defer { isRefreshing = false }
+                await manager.cacheItemsIfNeeded(force: true)
+                await appState.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases)
+                try? await Task.sleep(for: .milliseconds(350))
+                hasAttemptedRefresh = manager.lastCacheError != nil
+            }
+        }
     }
 
     private struct SectionCard: View {

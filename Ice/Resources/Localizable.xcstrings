@@ -81,6 +81,16 @@
         }
       }
     },
+    "Accessibility and Screen Recording permissions are needed to arrange menu bar items." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要辅助功能和屏幕录制权限才能排列菜单栏项目。"
+          }
+        }
+      }
+    },
     "Accessibility permission is needed to arrange menu bar items." : {
       "localizations" : {
         "zh-Hans" : {
@@ -327,6 +337,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消"
+          }
+        }
+      }
+    },
+    "Check Again" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新检测"
           }
         }
       }
@@ -1017,6 +1037,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "菜单栏设为自动隐藏时，Ice 无法编辑其外观"
+          }
+        }
+      }
+    },
+    "Ice couldn’t find its hidden section control item in the menu bar. This may be caused by menu bar window changes in this version of macOS." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ice 无法在菜单栏中找到隐藏分区控制项。这可能是由于当前 macOS 版本的菜单栏窗口机制变更导致。"
+          }
+        }
+      }
+    },
+    "Ice couldn’t read the current menu bar items. This is usually caused by menu bar window changes in this version of macOS." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ice 无法读取当前菜单栏项目。这通常是由于当前 macOS 版本的菜单栏窗口机制变更导致。"
+          }
+        }
+      }
+    },
+    "Ice couldn’t verify the order of its menu bar control items." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ice 无法验证菜单栏控制项的排列顺序。"
           }
         }
       }
@@ -1811,6 +1861,16 @@
         }
       }
     },
+    "Screen Recording permission is needed to display menu bar items." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要屏幕录制权限才能显示菜单栏项目。"
+          }
+        }
+      }
+    },
     "Screen Recording permission is needed to edit the menu bar’s appearance." : {
       "localizations" : {
         "zh-Hans" : {
@@ -2111,6 +2171,16 @@
         }
       }
     },
+    "Still unable to read menu bar items after refreshing." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新检测后仍无法读取菜单栏项目。"
+          }
+        }
+      }
+    },
     "Strategy" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2407,6 +2477,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法显示菜单栏项目"
+          }
+        }
+      }
+    },
+    "Unable to read menu bar items" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取菜单栏项目"
           }
         }
       }

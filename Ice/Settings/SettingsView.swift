@@ -122,8 +122,8 @@ struct SettingsView: View {
                     .font(.system(size: sidebarItemFontSize))
                     .padding(.leading, 2)
                 Spacer(minLength: 0)
-                if identifier == .menuBarLayout && !hasAccessibility {
-                    statusDot("Accessibility permission is needed to arrange menu bar items.")
+                if identifier == .menuBarLayout, let hint = menuBarLayoutPermissionHint {
+                    statusDot(hint)
                 } else if identifier == .menuBarAppearance && !hasScreenRecording {
                     statusDot("Screen Recording permission is needed to edit the menu bar’s appearance.")
                 }
@@ -132,6 +132,19 @@ struct SettingsView: View {
             icon(for: identifier).view
         }
         .frame(height: sidebarItemHeight)
+    }
+
+    private var menuBarLayoutPermissionHint: LocalizedStringKey? {
+        switch (hasAccessibility, hasScreenRecording) {
+        case (false, false):
+            "Accessibility and Screen Recording permissions are needed to arrange menu bar items."
+        case (false, true):
+            "Accessibility permission is needed to arrange menu bar items."
+        case (true, false):
+            "Screen Recording permission is needed to display menu bar items."
+        case (true, true):
+            nil
+        }
     }
 
     private func statusDot(_ hint: LocalizedStringKey) -> some View {

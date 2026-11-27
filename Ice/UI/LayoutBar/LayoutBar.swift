@@ -61,7 +61,7 @@ struct LayoutBar: View {
                         isTargeted ? accent : Color.secondary.opacity(0.45),
                         style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: isEmpty && !isTargeted ? [4, 4] : [])
                     )
-                    if isEmpty && !isTargeted {
+                    if isEmpty && !isTargeted && appState.itemManager.lastCacheError == nil {
                         Text("Drag menu bar items here")
                             .font(.callout)
                             .padding(.horizontal, 9)

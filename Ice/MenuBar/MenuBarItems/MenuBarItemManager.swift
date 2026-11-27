@@ -94,8 +94,23 @@ final class MenuBarItemManager: ObservableObject {
         }
     }
 
+    /// An error that prevents menu bar items from being cached.
+    enum CacheError: Equatable {
+        /// No menu bar items were detected in the active space.
+        case noMenuBarItemsDetected
+
+        /// The control item for the hidden section could not be found.
+        case missingHiddenControlItem
+
+        /// Enforcing the order of Ice's control items failed.
+        case controlItemOrderFailed
+    }
+
     /// The manager's menu bar item cache.
     @Published private(set) var itemCache = ItemCache()
+
+    /// The most recent error encountered while caching menu bar items.
+    @Published private(set) var lastCacheError: CacheError?
 
     /// The shared app state.
     private(set) weak var appState: AppState?
@@ -312,7 +327,7 @@ extension MenuBarItemManager {
 
     /// Caches the current menu bar items if needed, ensuring that the control
     /// items are in the correct order.
-    func cacheItemsIfNeeded() async {
+    func cacheItemsIfNeeded(force: Bool = false) async {
         do {
             try await waitForItemsToStopMoving(timeout: .seconds(1))
         } catch is TaskTimeoutError {
@@ -326,7 +341,7 @@ extension MenuBarItemManager {
         }
 
         let itemWindowIDs = Bridging.getWindowList(option: [.menuBarItems, .activeSpace])
-        if cachedItemWindowIDs == itemWindowIDs {
+        if !force && cachedItemWindowIDs == itemWindowIDs {
             logSkippingCache(reason: "item windows have not changed")
             return
         } else {
@@ -334,6 +349,7 @@ extension MenuBarItemManager {
         }
 
         var items = MenuBarItem.getMenuBarItems(onScreenOnly: false, activeSpaceOnly: true)
+        let hadDetectedItems = !items.isEmpty
 
         let hiddenControlItem = items.firstIndex(matching: .hiddenControlItem).map { items.remove(at: $0) }
         let alwaysHiddenControlItem = items.firstIndex(matching: .alwaysHiddenControlItem).map { items.remove(at: $0) }
@@ -342,6 +358,7 @@ extension MenuBarItemManager {
             Logger.itemManager.warning("Missing control item for hidden section")
             Logger.itemManager.debug("Clearing menu bar item cache")
             itemCache.clear()
+            lastCacheError = hadDetectedItems ? .missingHiddenControlItem : .noMenuBarItemsDetected
             return
         }
 
@@ -357,10 +374,12 @@ extension MenuBarItemManager {
                 alwaysHiddenControlItem: alwaysHiddenControlItem,
                 otherItems: items
             )
+            lastCacheError = nil
         } catch {
             Logger.itemManager.error("Error enforcing control item order: \(error)")
             Logger.itemManager.debug("Clearing menu bar item cache")
             itemCache.clear()
+            lastCacheError = .controlItemOrderFailed
         }
     }
 }
