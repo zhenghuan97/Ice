@@ -218,6 +218,10 @@ final class LayoutBarContainer: NSView {
         guard let sourceView = draggingInfo.draggingSource as? LayoutBarItemView else {
             return []
         }
+        if #available(macOS 26.0, *), !sourceView.item.hasRealWindowID {
+            // Both the badge and the live row keep displaying the confirmed cache until the drop is verified.
+            return .move
+        }
         switch phase {
         case .entered:
             if !arrangedViews.contains(sourceView) {
@@ -231,10 +235,6 @@ final class LayoutBarContainer: NSView {
             }
             return .move
         case .updated:
-            if #available(macOS 26.0, *), !sourceView.item.hasRealWindowID {
-                updateAXDropPreview(sourceView, for: draggingInfo)
-                return .move
-            }
             if
                 sourceView.oldContainerInfo == nil,
                 let sourceIndex = arrangedViews.firstIndex(of: sourceView)
@@ -289,18 +289,17 @@ final class LayoutBarContainer: NSView {
     }
 
     @available(macOS 26.0, *)
-    func updateAXDropPreview(_ source: LayoutBarItemView, for draggingInfo: NSDraggingInfo) {
+    func moveAXItem(_ source: LayoutBarItemView, for draggingInfo: NSDraggingInfo) {
         let x = convert(draggingInfo.draggingLocation, from: nil).x
-        if arrangedViews.contains(source), source.frame.minX <= x, x <= source.frame.maxX {
-            return
-        }
-
-        var views = arrangedViews.filter { $0 !== source }
+        let views = arrangedViews.filter { $0.item.info != source.item.info }
         let end = views.lastIndex(where: \.isEnabled).map { $0 + 1 } ?? 0
         let insertion = min(views.firstIndex { x < $0.frame.midX } ?? views.count, end)
-        views.insert(source, at: insertion)
-        if views != arrangedViews {
-            arrangedViews = views
+        if views.indices.contains(insertion) {
+            source.move(to: .leftOfItem(views[insertion].item))
+        } else if let last = views.last {
+            source.move(to: .rightOfItem(last.item))
+        } else if !arrangedViews.contains(source) {
+            source.move(to: section.name)
         }
     }
 

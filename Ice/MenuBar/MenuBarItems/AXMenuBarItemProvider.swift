@@ -102,6 +102,34 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         }
     }
 
+    func canHit(_ item: MenuBarItem) async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                let system = AXUIElementCreateSystemWide()
+                AXUIElementSetMessagingTimeout(system, 0.1)
+                let point = CGPoint(x: item.frame.midX, y: item.frame.midY)
+                var hit: AXUIElement?
+                guard
+                    AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
+                    let hit
+                else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                if let element = item.axElement, CFEqual(hit, element) {
+                    continuation.resume(returning: true)
+                    return
+                }
+                var pid: pid_t = 0
+                AXUIElementGetPid(hit, &pid)
+                let role = Self.attribute(hit, kAXRoleAttribute) as? String
+                let frame = Self.frame(of: hit)
+                continuation.resume(returning: pid == item.ownerPID && role == kAXMenuBarItemRole &&
+                    frame.map { abs($0.midX - point.x) <= 2 && abs($0.midY - point.y) <= 2 } == true)
+            }
+        }
+    }
+
     func press(_ item: MenuBarItem) async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async {

@@ -234,23 +234,21 @@ final class LayoutBarItemView: NSView {
         guard let appState else {
             return
         }
-        let sourceContainer = oldContainerInfo?.container
-        let destinationContainer = superview as? LayoutBarContainer
         Task {
             try await Task.sleep(for: .milliseconds(25))
             do {
                 try await appState.itemManager.slowMove(item: item, to: destination)
                 appState.itemManager.removeTempShownItemFromCache(with: item.info)
             } catch {
-                if #available(macOS 26.0, *), !item.hasRealWindowID {
-                    let cache = appState.itemManager.itemCache
-                    for container in [sourceContainer, destinationContainer].compactMap({ $0 }) {
-                        container.setArrangedViews(items: cache.managedItems(for: container.section.name))
-                    }
-                }
                 Logger.layoutBar.error("Error moving menu bar item: \(error)")
                 let alert = NSAlert(error: error)
-                alert.runModal()
+                if #available(macOS 26.0, *), !item.hasRealWindowID {
+                    if let settingsWindow = appState.settingsWindow, settingsWindow.attachedSheet == nil {
+                        alert.beginSheetModal(for: settingsWindow, completionHandler: nil)
+                    }
+                } else {
+                    alert.runModal()
+                }
             }
         }
     }
@@ -293,6 +291,10 @@ extension LayoutBarItemView: NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        if #available(macOS 26.0, *), !item.hasRealWindowID {
+            session.animatesToStartingPositionsOnCancelOrFail = false
+            return
+        }
         // make sure the container doesn't update its arranged views and that items
         // aren't arranged during a dragging session
         if let container = superview as? LayoutBarContainer {
@@ -310,6 +312,9 @@ extension LayoutBarItemView: NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        if #available(macOS 26.0, *), !item.hasRealWindowID {
+            return
+        }
         defer {
             // always remove container info at the end of a session
             oldContainerInfo?.container.canSetArrangedViews = true

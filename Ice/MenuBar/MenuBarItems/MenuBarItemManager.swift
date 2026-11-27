@@ -602,6 +602,9 @@ extension MenuBarItemManager {
 
             /// An operation timed out.
             case otherTimeout
+            case notchSeparatesItems
+            case itemObscured
+            case placementRejected
 
             /// Description of the code for debugging purposes.
             var description: String {
@@ -616,6 +619,9 @@ extension MenuBarItemManager {
                 case .eventOperationTimeout: "eventOperationTimeout"
                 case .frameCheckTimeout: "frameCheckTimeout"
                 case .otherTimeout: "otherTimeout"
+                case .notchSeparatesItems: "notchSeparatesItems"
+                case .itemObscured: "itemObscured"
+                case .placementRejected: "placementRejected"
                 }
             }
 
@@ -654,6 +660,12 @@ extension MenuBarItemManager {
                 String(localized: "Frame check timed out for \"\(item.displayName)\"")
             case .otherTimeout:
                 String(localized: "Operation timed out for \"\(item.displayName)\"")
+            case .notchSeparatesItems:
+                String(localized: "To move \"\(item.displayName)\", place both items on the same side of the notch.")
+            case .itemObscured:
+                String(localized: "macOS is hiding \"\(item.displayName)\" or its destination. Make room in the menu bar and try again.")
+            case .placementRejected:
+                String(localized: "macOS did not accept the new position for \"\(item.displayName)\".")
             }
         }
 
@@ -1438,7 +1450,7 @@ extension MenuBarItemManager {
         return NSScreen.screens.first { CGDisplayBounds($0.displayID).contains(center) }
     }
 
-    private func visibleAXItems(_ requested: [MenuBarItem], in appState: AppState) async throws -> [MenuBarItem] {
+    private func visibleAXItems(_ requested: [MenuBarItem], in appState: AppState, allowsNativeOverflow: Bool = true) async throws -> [MenuBarItem] {
         guard let item = requested.first else {
             return []
         }
@@ -1473,7 +1485,7 @@ extension MenuBarItemManager {
                 return visible
             }
             previousFrames = frames
-            if attempt >= 2, !openedOverflow, visible.count != requested.count {
+            if allowsNativeOverflow, attempt >= 2, !openedOverflow, visible.count != requested.count {
                 let display = currentAXItem(matching: item).flatMap(axDisplay(for:)) ?? NSScreen.main
                 if let display, let button = AXMenuBarItemProvider.shared.overflowButtonFrames.first(where: {
                     CGDisplayBounds(display.displayID).contains($0)
@@ -1487,7 +1499,7 @@ extension MenuBarItemManager {
             try await Task.sleep(for: .milliseconds(100))
         }
         Logger.itemManager.warning("AX targets did not settle for \(item.logString)")
-        throw EventError(code: .invalidItem, item: item)
+        throw EventError(code: allowsNativeOverflow ? .invalidItem : .itemObscured, item: item)
     }
 
     private func clickAXItem(_ item: MenuBarItem, with button: CGMouseButton) async throws {
@@ -1601,17 +1613,11 @@ extension MenuBarItemManager {
             return
         }
 
-        do {
-            try await waitForNoModifiersPressed(timeout: .seconds(1))
-            try await waitForMouseToStopMoving(timeout: .seconds(1))
-        } catch {
-            throw EventError(code: .couldNotComplete, item: item)
-        }
         try await withAXInteraction(for: item) { appState in
             itemMoveCount += 1
             lastItemMoveStartDate = .now
             defer { itemMoveCount -= 1 }
-            let items = try await visibleAXItems([item, target], in: appState)
+            let items = try await visibleAXItems([item, target], in: appState, allowsNativeOverflow: false)
             guard
                 let source = items.first,
                 let anchor = items.last,
@@ -1629,18 +1635,29 @@ extension MenuBarItemManager {
             }
             let sameDisplay = CGDisplayBounds(display.displayID)
             if !hasAXPlacement(source, relativeTo: anchor, placeOnLeft: placeOnLeft) {
+                guard await AXMenuBarItemProvider.shared.canHit(source), await AXMenuBarItemProvider.shared.canHit(anchor) else {
+                    Logger.itemManager.warning("AX hit test did not match \(source.logString) or \(anchor.logString)")
+                    throw EventError(code: .itemObscured, item: item)
+                }
                 let start = CGPoint(x: source.frame.midX, y: source.frame.midY)
                 let x = placeOnLeft ? anchor.frame.minX - 4 : anchor.frame.maxX + 4
                 var minX = sameDisplay.minX
                 var maxX = sameDisplay.maxX
                 if let notch = display.frameOfNotch {
+                    guard (source.frame.midX < notch.minX) == (anchor.frame.midX < notch.minX) else {
+                        throw EventError(code: .notchSeparatesItems, item: item)
+                    }
                     if anchor.frame.midX < notch.minX {
                         maxX = notch.minX
                     } else {
                         minX = notch.maxX
                     }
                 }
+                guard maxX - minX > 2 else {
+                    throw EventError(code: .itemObscured, item: item)
+                }
                 let end = CGPoint(x: x.clamped(to: (minX + 1)...(maxX - 1)), y: anchor.frame.midY)
+                Logger.itemManager.info("AX dragging \(item.logString) from \(start) to \(end), \(destination.logString)")
                 try await postAXDrag(from: start, to: end, item: item)
                 var confirmations = 0
                 try await Task.sleep(for: .milliseconds(200))
@@ -1662,7 +1679,7 @@ extension MenuBarItemManager {
                 }
                 guard confirmations == 2 else {
                     Logger.itemManager.warning("AX placement not confirmed for \(item.logString) at \(destination.logString)")
-                    throw EventError(code: .couldNotComplete, item: item)
+                    throw EventError(code: .placementRejected, item: item)
                 }
             }
             applyAXItems(AXMenuBarItemProvider.shared.items)
@@ -1683,7 +1700,7 @@ extension MenuBarItemManager {
             return false
         }
         return !AXMenuBarItemProvider.shared.items.contains { candidate in
-            !candidate.isOverflowed &&
+            !candidate.isOverflowed && candidate.info != .iceIcon &&
                 candidate.frame.midX > left.frame.midX && candidate.frame.midX < right.frame.midX &&
                 candidate.frame.minY < left.frame.maxY && candidate.frame.maxY > left.frame.minY
         }

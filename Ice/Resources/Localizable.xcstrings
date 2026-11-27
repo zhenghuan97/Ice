@@ -1271,6 +1271,26 @@
         }
       }
     },
+    "macOS did not accept the new position for \"%@\"." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 未接受“%@”的新位置。"
+          }
+        }
+      }
+    },
+    "macOS is hiding \"%@\" or its destination. Make room in the menu bar and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 隐藏了“%@”或其目标位置。请在菜单栏腾出空间后重试。"
+          }
+        }
+      }
+    },
     "Make more room in the menu bar by hiding the left application menus if needed" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2447,6 +2467,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "提示：你也可以右键点按菜单栏空白处来编辑这些设置"
+          }
+        }
+      }
+    },
+    "To move \"%@\", place both items on the same side of the notch." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要移动“%@”，请先让两个项目位于刘海的同一侧。"
           }
         }
       }

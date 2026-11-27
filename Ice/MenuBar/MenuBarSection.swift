@@ -136,6 +136,19 @@ final class MenuBarSection {
         self.init(name: name, controlItem: controlItem, appState: appState)
     }
 
+    private func needsIceBar(on screen: NSScreen, appState: AppState) -> Bool {
+        guard #available(macOS 26.0, *), let rightArea = screen.auxiliaryTopRightArea else {
+            return false
+        }
+        let cache = appState.itemManager.itemCache
+        let sections: [Name] = name == .alwaysHidden ? [.visible, .hidden, .alwaysHidden] : [.visible, .hidden]
+        let items = sections.flatMap { cache[$0] }
+        let width = items.reduce(CGFloat(24)) { total, item in
+            total + max(24, item.frame.width) + 6
+        }
+        return items.isEmpty || width > rightArea.width
+    }
+
     /// Shows the section.
     func show() {
         if #available(macOS 26.0, *), appState?.itemManager.isPerformingAXInteraction == true {
@@ -152,8 +165,9 @@ final class MenuBarSection {
             // TODO: Can we use isEnabled for this check?
             return
         }
+        let showInIceBar = useIceBar || screenForIceBar.map { needsIceBar(on: $0, appState: appState) } == true
         switch name {
-        case .visible where useIceBar, .hidden where useIceBar:
+        case .visible where showInIceBar, .hidden where showInIceBar:
             Task {
                 if let screenForIceBar {
                     await iceBarPanel?.show(section: .hidden, on: screenForIceBar)
@@ -162,7 +176,7 @@ final class MenuBarSection {
                     section.controlItem.state = .hideItems
                 }
             }
-        case .alwaysHidden where useIceBar:
+        case .alwaysHidden where showInIceBar:
             Task {
                 if let screenForIceBar {
                     await iceBarPanel?.show(section: .alwaysHidden, on: screenForIceBar)
