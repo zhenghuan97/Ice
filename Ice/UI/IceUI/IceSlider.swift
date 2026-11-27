@@ -52,6 +52,7 @@ struct IceSlider<Value: BinaryFloatingPoint, ValueLabel: View, ValueLabelSelecta
             handleVisibility: .hovering(width: 1)
         ) {
             valueLabel
+                .monospacedDigit()
                 .textSelection(valueLabelSelectability)
         }
         .compactSliderDisabledHapticFeedback(true)

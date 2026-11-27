@@ -15,6 +15,8 @@ final class IceBarPanel: NSPanel {
 
     private lazy var colorManager = IceBarColorManager(iceBarPanel: self)
 
+    private var presentationID = UUID()
+
     private var cancellables = Set<AnyCancellable>()
 
     init(appState: AppState) {
@@ -158,6 +160,8 @@ final class IceBarPanel: NSPanel {
 
         // Important that we set the navigation state and current section before updating the cache.
         appState.navigationState.isIceBarPresented = true
+        let request = UUID()
+        presentationID = request
         currentSection = section
 
         await appState.itemManager.cacheItemsIfNeeded()
@@ -166,6 +170,8 @@ final class IceBarPanel: NSPanel {
             await appState.imageCache.updateCache()
         }
 
+        guard request == presentationID else { return }
+        ignoresMouseEvents = false
         contentView = IceBarHostingView(appState: appState, colorManager: colorManager, screen: screen, section: section) { [weak self] in
             self?.close()
         }
@@ -178,14 +184,36 @@ final class IceBarPanel: NSPanel {
         // need to update manually once before showing the panel to prevent the color from flashing.
         colorManager.updateAllProperties(with: frame, screen: screen)
 
+        if !isVisible { alphaValue = 0 }
         orderFrontRegardless()
+        animateOpacity(to: 1)
     }
 
     override func close() {
-        super.close()
-        contentView = nil
+        let request = UUID()
+        presentationID = request
+        ignoresMouseEvents = true
         currentSection = nil
         appState?.navigationState.isIceBarPresented = false
+        guard isVisible else { return }
+        animateOpacity(to: 0) { [weak self] in
+            guard let self, presentationID == request else { return }
+            finishClosing()
+        }
+    }
+
+    private func finishClosing() {
+        super.close()
+        contentView = nil
+    }
+
+    private func animateOpacity(to value: CGFloat, completion: @escaping () -> Void = { }) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.12
+            animator().alphaValue = value
+        } completionHandler: {
+            completion()
+        }
     }
 }
 
@@ -326,6 +354,9 @@ private struct IceBarContentView: View {
         } else if menuBarManager.isMenuBarHiddenBySystemUserDefaults {
             Text("Ice cannot display menu bar items for automatically hidden menu bars")
                 .padding(.horizontal, 10)
+        } else if items.isEmpty {
+            Text("No items in this section")
+                .padding(.horizontal, 10)
         } else if imageCache.cacheFailed(for: section) {
             Text("Unable to display menu bar items")
                 .padding(.horizontal, 10)
@@ -355,6 +386,9 @@ private struct IceBarItemView: View {
 
     let item: MenuBarItem
     let closePanel: () -> Void
+
+    @State private var hovering = false
+    @State private var pressed = false
 
     private var leftClickAction: () -> Void {
         return { [weak itemManager] in
@@ -399,9 +433,12 @@ private struct IceBarItemView: View {
     var body: some View {
         if let image {
             Image(nsImage: image)
+                .scaleEffect(pressed ? 0.96 : 1)
+                .background(.foreground.opacity(pressed ? 0.20 : hovering ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 5))
+                .onHover { hovering = $0 }
                 .contentShape(Rectangle())
                 .overlay {
-                    IceBarItemClickView(item: item, leftClickAction: leftClickAction, rightClickAction: rightClickAction)
+                    IceBarItemClickView(pressed: $pressed, item: item, leftClickAction: leftClickAction, rightClickAction: rightClickAction)
                 }
                 .accessibilityLabel(item.displayName)
                 .accessibilityAction(named: "left click", leftClickAction)
@@ -414,6 +451,7 @@ private struct IceBarItemView: View {
 
 private struct IceBarItemClickView: NSViewRepresentable {
     private final class Represented: NSView {
+        @Binding var pressed: Bool
         let item: MenuBarItem
 
         let leftClickAction: () -> Void
@@ -425,7 +463,8 @@ private struct IceBarItemClickView: NSViewRepresentable {
         private var lastLeftMouseDownLocation = CGPoint.zero
         private var lastRightMouseDownLocation = CGPoint.zero
 
-        init(item: MenuBarItem, leftClickAction: @escaping () -> Void, rightClickAction: @escaping () -> Void) {
+        init(pressed: Binding<Bool>, item: MenuBarItem, leftClickAction: @escaping () -> Void, rightClickAction: @escaping () -> Void) {
+            self._pressed = pressed
             self.item = item
             self.leftClickAction = leftClickAction
             self.rightClickAction = rightClickAction
@@ -443,18 +482,21 @@ private struct IceBarItemClickView: NSViewRepresentable {
         }
 
         override func mouseDown(with event: NSEvent) {
+            pressed = true
             super.mouseDown(with: event)
             lastLeftMouseDownDate = .now
             lastLeftMouseDownLocation = NSEvent.mouseLocation
         }
 
         override func rightMouseDown(with event: NSEvent) {
+            pressed = true
             super.rightMouseDown(with: event)
             lastRightMouseDownDate = .now
             lastRightMouseDownLocation = NSEvent.mouseLocation
         }
 
         override func mouseUp(with event: NSEvent) {
+            pressed = false
             super.mouseUp(with: event)
             guard
                 Date.now.timeIntervalSince(lastLeftMouseDownDate) < 0.5,
@@ -466,6 +508,7 @@ private struct IceBarItemClickView: NSViewRepresentable {
         }
 
         override func rightMouseUp(with event: NSEvent) {
+            pressed = false
             super.rightMouseUp(with: event)
             guard
                 Date.now.timeIntervalSince(lastRightMouseDownDate) < 0.5,
@@ -477,13 +520,14 @@ private struct IceBarItemClickView: NSViewRepresentable {
         }
     }
 
+    @Binding var pressed: Bool
     let item: MenuBarItem
 
     let leftClickAction: () -> Void
     let rightClickAction: () -> Void
 
     func makeNSView(context: Context) -> NSView {
-        Represented(item: item, leftClickAction: leftClickAction, rightClickAction: rightClickAction)
+        Represented(pressed: $pressed, item: item, leftClickAction: leftClickAction, rightClickAction: rightClickAction)
     }
 
     func updateNSView(_ nsView: NSView, context: Context) { }

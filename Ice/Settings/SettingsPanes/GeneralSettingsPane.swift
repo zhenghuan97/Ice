@@ -14,33 +14,31 @@ struct GeneralSettingsPane: View {
     @State private var isApplyingOffset = false
     @State private var tempItemSpacingOffset: CGFloat = 0 // Temporary state for the slider
 
+    @State private var pendingOffset: CGFloat = 0
+    @State private var confirmsSpacing = false
+    @State private var promptsRestart = false
+    @State private var language = storedLanguage
+
+    private static var storedLanguage: String {
+        guard
+            let identifier = Bundle.main.bundleIdentifier,
+            let languages = UserDefaults.standard.persistentDomain(forName: identifier)?["AppleLanguages"] as? [String]
+        else {
+            return ""
+        }
+        return languages.first ?? ""
+    }
+
     private var manager: GeneralSettingsManager {
         appState.settingsManager.generalSettingsManager
     }
 
-    private var itemSpacingOffset: LocalizedStringKey {
-        localizedOffsetString(for: manager.itemSpacingOffset)
-    }
-
-    private func localizedOffsetString(for offset: CGFloat) -> LocalizedStringKey {
-        switch offset {
-        case -16:
-            return LocalizedStringKey("none")
-        case 0:
-            return LocalizedStringKey("default")
-        case 16:
-            return LocalizedStringKey("max")
-        default:
-            return LocalizedStringKey(offset.formatted())
-        }
-    }
-
-    private var rehideIntervalKey: LocalizedStringKey {
-        let formatted = manager.rehideInterval.formatted()
-        if manager.rehideInterval == 1 {
-            return LocalizedStringKey(formatted + " second")
-        } else {
-            return LocalizedStringKey(formatted + " seconds")
+    private var offsetLabel: Text {
+        switch tempItemSpacingOffset {
+        case -16: Text("none")
+        case 0: Text("default")
+        case 16: Text("max")
+        default: Text(verbatim: tempItemSpacingOffset.formatted())
         }
     }
 
@@ -54,27 +52,49 @@ struct GeneralSettingsPane: View {
 
     var body: some View {
         IceForm {
-            IceSection {
+            IceSection("Startup & Icon") {
                 launchAtLogin
-            }
-            IceSection {
                 iceIconOptions
             }
-            IceSection {
+            IceSection("Ice Bar") {
                 iceBarOptions
             }
-            IceSection {
+            IceSection("Trigger Behavior") {
                 showOnClick
                 showOnHover
                 showOnScroll
             }
-            IceSection {
+            IceSection("Auto Rehide") {
                 autoRehideOptions
             }
-            IceSection {
+            IceSection("Menu Bar Item Spacing") {
                 spacingOptions
             }
+            IceSection("Language") {
+                IcePicker("App language", selection: $language) {
+                    Text("System Default").tag("")
+                    Text("Simplified Chinese").tag("zh-Hans")
+                    Text("English").tag("en")
+                }
+                .onChange(of: language) {
+                    if language.isEmpty {
+                        UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+                    } else {
+                        UserDefaults.standard.set([language], forKey: "AppleLanguages")
+                    }
+                    promptsRestart = true
+                }
+                .alert("Restart Ice to apply the language change.", isPresented: $promptsRestart) {
+                    Button("Restart Later", role: .cancel) { }
+                    Button("Restart Ice") { restartIce() }
+                }
+            }
         }
+        .animation(.snappy(duration: 0.2), value: manager.showIceIcon)
+        .animation(.snappy(duration: 0.2), value: manager.iceIcon.name)
+        .animation(.snappy(duration: 0.2), value: manager.useIceBar)
+        .animation(.snappy(duration: 0.2), value: manager.autoRehide)
+        .animation(.snappy(duration: 0.2), value: manager.rehideStrategy)
         .alert(isPresented: $isPresentingError, error: presentedError) {
             Button("OK") {
                 presentedError = nil
@@ -85,7 +105,7 @@ struct GeneralSettingsPane: View {
 
     @ViewBuilder
     private var launchAtLogin: some View {
-        LaunchAtLogin.Toggle()
+        LaunchAtLogin.Toggle { Text("Launch at login") }
     }
 
     @ViewBuilder
@@ -228,16 +248,18 @@ struct GeneralSettingsPane: View {
     private var spacingOptions: some View {
         IceLabeledContent {
             IceSlider(
-                localizedOffsetString(for: tempItemSpacingOffset),
                 value: $tempItemSpacingOffset,
                 in: -16...16,
                 step: 2
-            )
+            ) {
+                offsetLabel
+            }
             .disabled(isApplyingOffset)
         } label: {
             IceLabeledContent {
                 Button("Apply") {
-                    applyOffset()
+                    pendingOffset = tempItemSpacingOffset
+                    confirmsSpacing = true
                 }
                 .help("Apply the current spacing")
                 .disabled(isApplyingOffset || !hasSpacingSliderValueChanged)
@@ -249,7 +271,8 @@ struct GeneralSettingsPane: View {
                         .frame(width: 15, height: 15)
                 } else {
                     Button {
-                        resetOffsetToDefault()
+                        pendingOffset = 0
+                        confirmsSpacing = true
                     } label: {
                         Image(systemName: "arrow.counterclockwise.circle.fill")
                     }
@@ -277,6 +300,12 @@ struct GeneralSettingsPane: View {
                 }
                 .frame(maxWidth: .infinity)
             }
+        }
+        .alert("Apply menu bar item spacing?", isPresented: $confirmsSpacing) {
+            Button("Cancel", role: .cancel) { }
+            Button("Apply") { applyOffset() }
+        } message: {
+            Text("Ice will restart apps with menu bar items. Some apps may need to be reopened manually.")
         }
         .onAppear {
             tempItemSpacingOffset = manager.itemSpacingOffset
@@ -306,18 +335,15 @@ struct GeneralSettingsPane: View {
     private var autoRehideOptions: some View {
         Toggle("Automatically rehide", isOn: manager.bindings.autoRehide)
         if manager.autoRehide {
+            rehideStrategyPicker
             if case .timed = manager.rehideStrategy {
-                VStack {
-                    rehideStrategyPicker
-                    IceSlider(
-                        rehideIntervalKey,
-                        value: manager.bindings.rehideInterval,
-                        in: 0...30,
-                        step: 1
-                    )
+                IceSlider(
+                    value: manager.bindings.rehideInterval,
+                    in: 0...30,
+                    step: 1
+                ) {
+                    Text(verbatim: Duration.seconds(manager.rehideInterval).formatted(.units(allowed: [.seconds], width: .wide)))
                 }
-            } else {
-                rehideStrategyPicker
             }
         }
     }
@@ -325,22 +351,30 @@ struct GeneralSettingsPane: View {
     /// Apply menu bar spacing offset.
     private func applyOffset() {
         isApplyingOffset = true
+        tempItemSpacingOffset = pendingOffset
         manager.itemSpacingOffset = tempItemSpacingOffset
         Task {
             do {
                 try await appState.spacingManager.applyOffset()
             } catch {
-                let alert = NSAlert(error: error)
-                alert.runModal()
+                presentedError = LocalizedErrorWrapper(error)
+                isPresentingError = true
             }
             isApplyingOffset = false
         }
     }
 
-    /// Reset menu bar spacing offset to default.
-    private func resetOffsetToDefault() {
-        tempItemSpacingOffset = 0
-        manager.itemSpacingOffset = tempItemSpacingOffset
-        applyOffset()
+    private func restartIce() {
+        Task {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.createsNewApplicationInstance = true
+            do {
+                _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
+                NSApp.terminate(nil)
+            } catch {
+                presentedError = LocalizedErrorWrapper(error)
+                isPresentingError = true
+            }
+        }
     }
 }

@@ -14,6 +14,8 @@ struct MenuBarAppearanceEditor: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var appearanceManager: MenuBarAppearanceManager
 
+    @State private var confirmsReset = false
+
     let location: Location
 
     private var mainFormPadding: EdgeInsets {
@@ -91,7 +93,15 @@ struct MenuBarAppearanceEditor: View {
                 appearanceManager.configuration != .defaultConfiguration
             {
                 Button("Reset") {
-                    appearanceManager.configuration = .defaultConfiguration
+                    confirmsReset = true
+                }
+                .alert("Reset menu bar appearance?", isPresented: $confirmsReset) {
+                    Button("Cancel", role: .cancel) { }
+                    Button("Reset", role: .destructive) {
+                        appearanceManager.configuration = .defaultConfiguration
+                    }
+                } message: {
+                    Text("This resets both light and dark appearance settings.")
                 }
                 .controlSize(.large)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -207,9 +217,9 @@ private struct UnlabeledPartialEditor: View {
                 "Border Width",
                 selection: $configuration.borderWidth
             ) {
-                Text("1").tag(1.0)
-                Text("2").tag(2.0)
-                Text("3").tag(3.0)
+                Text(verbatim: "1").tag(1.0)
+                Text(verbatim: "2").tag(2.0)
+                Text(verbatim: "3").tag(3.0)
             }
         }
     }
@@ -277,50 +287,16 @@ private struct StaticPartialEditor: View {
 }
 
 private struct PreviewButton: View {
-    private struct DummyButton: NSViewRepresentable {
-        @Binding var isPressed: Bool
-
-        func makeNSView(context: Context) -> NSButton {
-            let button = NSButton()
-            button.title = ""
-            button.bezelStyle = .accessoryBarAction
-            return button
-        }
-
-        func updateNSView(_ nsView: NSButton, context: Context) {
-            nsView.isHighlighted = isPressed
-        }
-    }
-
     @EnvironmentObject var appearanceManager: MenuBarAppearanceManager
-
-    @State private var frame = CGRect.zero
-    @State private var isPressed = false
 
     let configuration: MenuBarAppearancePartialConfiguration
 
     var body: some View {
-        ZStack {
-            DummyButton(isPressed: $isPressed)
-                .allowsHitTesting(false)
-            Text("Hold to Preview")
-                .baselineOffset(1.5)
-                .padding(.horizontal, 10)
-                .contentShape(Rectangle())
-        }
-        .fixedSize()
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    isPressed = frame.contains(value.location)
-                }
-                .onEnded { _ in
-                    isPressed = false
-                }
-        )
-        .onChange(of: isPressed) { _, newValue in
-            appearanceManager.previewConfiguration = newValue ? configuration : nil
-        }
-        .onFrameChange(update: $frame)
+        Button("Hold to Preview") { }
+            .buttonStyle(HoverPillButtonStyle { pressed in
+                appearanceManager.previewConfiguration = pressed ? configuration : nil
+            })
+            .background(.quaternary, in: Capsule())
+            .onDisappear { appearanceManager.previewConfiguration = nil }
     }
 }

@@ -191,21 +191,44 @@ private struct MenuBarSearchContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TextField(text: $searchText, prompt: Text("Search menu bar items…")) {
-                Text("Search menu bar items…")
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField(text: $searchText, prompt: Text("Search menu bar items…")) {
+                    Text("Search menu bar items…")
+                }
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.leading)
+                .font(.system(size: 18))
+                .focused($searchFieldIsFocused)
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                        searchFieldIsFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
             }
-            .labelsHidden()
-            .textFieldStyle(.plain)
-            .multilineTextAlignment(.leading)
-            .font(.system(size: 18))
             .padding(15)
-            .focused($searchFieldIsFocused)
 
             Divider()
 
-            SectionedList(selection: $selection, items: $displayedItems)
-                .contentPadding(8)
-                .scrollContentBackground(.hidden)
+            SectionedList(selection: $selection, items: $displayedItems) { id in
+                if let item = menuBarItem(for: id) {
+                    performAction(for: item, mouseButton: .right)
+                }
+            }
+            .contentPadding(8)
+            .scrollContentBackground(.hidden)
+            .overlay {
+                if !displayedItems.contains(where: { $0.isSelectable }) {
+                    ContentUnavailableView("No matching items", systemImage: "magnifyingglass")
+                }
+            }
 
             Divider()
                 .offset(y: 1)
@@ -217,6 +240,9 @@ private struct MenuBarSearchContentView: View {
                     itemManager.appState?.appDelegate?.openSettingsWindow()
                 }
 
+                Text("↑↓ Select · ⌥↩ Right-click")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Spacer()
 
                 if
@@ -246,6 +272,9 @@ private struct MenuBarSearchContentView: View {
         }
         .onChange(of: itemManager.itemCache, initial: true) {
             updateDisplayedItems()
+            if !displayedItems.contains(where: { $0.id == selection }) {
+                selectFirstDisplayedItem()
+            }
         }
     }
 
@@ -254,27 +283,32 @@ private struct MenuBarSearchContentView: View {
     }
 
     private func updateDisplayedItems() {
-        let searchItems: [(listItem: ListItem, title: String)] = MenuBarSection.Name.allCases.reduce(into: []) { items, section in
+        let searchItems: [(listItem: ListItem, title: String, aliases: [String])] = MenuBarSection.Name.allCases.reduce(into: []) { items, section in
             if itemManager.appState?.menuBarManager.section(withName: section)?.isEnabled == false {
                 return
             }
 
+            let sectionItems = itemManager.itemCache.managedItems(for: section)
+            guard !sectionItems.isEmpty else { return }
+
             let headerItem = ListItem.header(id: .header(section)) {
-                Text(section.displayString)
+                Text(section.searchTitle)
                     .fontWeight(.semibold)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 10)
             }
-            items.append((headerItem, section.displayString))
+            items.append((headerItem, section.displayString, []))
 
-            for item in itemManager.itemCache.managedItems(for: section).reversed() {
+            for item in sectionItems.reversed() {
                 let listItem = ListItem.item(id: .item(item.info)) {
                     performAction(for: item)
                 } content: {
-                    MenuBarSearchItemView(item: item)
+                    MenuBarSearchItemView(item: item, section: section)
                 }
-                items.append((listItem, item.displayName))
+                let app = item.owningApplication
+                let aliases = [item.title, item.ownerName, app?.localizedName, app?.bundleURL?.deletingPathExtension().lastPathComponent]
+                items.append((listItem, item.displayName, aliases.compactMap { $0 }))
             }
         }
 
@@ -288,7 +322,12 @@ private struct MenuBarSearchContentView: View {
                 return nil
             }
             let results = fuse.searchSync(searchText, in: selectableItems.map { $0.title })
-            displayedItems = results.map { selectableItems[$0.index].listItem }
+            let direct = selectableItems.indices.filter { index in
+                let item = selectableItems[index]
+                return ([item.title] + item.aliases).contains { $0.localizedCaseInsensitiveContains(searchText) }
+            }
+            let matched = Set(direct)
+            displayedItems = (direct + results.map(\.index).filter { !matched.contains($0) }).map { selectableItems[$0].listItem }
         }
     }
 
@@ -301,54 +340,12 @@ private struct MenuBarSearchContentView: View {
         }
     }
 
-    private func performAction(for item: MenuBarItem) {
+    private func performAction(for item: MenuBarItem, mouseButton: CGMouseButton = .left) {
         closePanel()
         Task {
             try await Task.sleep(for: .milliseconds(25))
-            itemManager.tempShowItem(item, clickWhenFinished: true, mouseButton: .left)
+            itemManager.tempShowItem(item, clickWhenFinished: true, mouseButton: mouseButton)
         }
-    }
-}
-
-private struct BottomBarButton<Content: View>: View {
-    @State private var frame = CGRect.zero
-    @State private var isHovering = false
-    @State private var isPressed = false
-
-    let content: Content
-    let action: () -> Void
-
-    init(action: @escaping () -> Void, @ViewBuilder content: () -> Content) {
-        self.action = action
-        self.content = content()
-    }
-
-    var body: some View {
-        content
-            .padding(3)
-            .background {
-                RoundedRectangle(cornerRadius: 5, style: .circular)
-                    .fill(.regularMaterial)
-                    .brightness(0.25)
-                    .opacity(isPressed ? 0.5 : isHovering ? 0.25 : 0)
-            }
-            .contentShape(Rectangle())
-            .onHover { hovering in
-                isHovering = hovering
-            }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        isPressed = frame.contains(value.location)
-                    }
-                    .onEnded { value in
-                        isPressed = false
-                        if frame.contains(value.location) {
-                            action()
-                        }
-                    }
-            )
-            .onFrameChange(update: $frame)
     }
 }
 
@@ -356,7 +353,7 @@ private struct SettingsButton: View {
     let action: () -> Void
 
     var body: some View {
-        BottomBarButton(action: action) {
+        Button(action: action) {
             Image(.iceCubeStroke)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
@@ -364,6 +361,8 @@ private struct SettingsButton: View {
                 .foregroundStyle(.secondary)
                 .padding(2)
         }
+        .buttonStyle(HoverPillButtonStyle())
+        .accessibilityLabel("Open Ice Settings")
     }
 }
 
@@ -372,7 +371,7 @@ private struct ShowItemButton: View {
     let action: () -> Void
 
     var body: some View {
-        BottomBarButton(action: action) {
+        Button(action: action) {
             HStack {
                 Text(item.isOnScreen ? "Click item" : "Show item")
                     .padding(.horizontal, 5)
@@ -392,6 +391,7 @@ private struct ShowItemButton: View {
                     }
             }
         }
+        .buttonStyle(HoverPillButtonStyle())
     }
 }
 
@@ -406,6 +406,8 @@ private struct MenuBarSearchItemView: View {
     @EnvironmentObject var imageCache: MenuBarItemImageCache
 
     let item: MenuBarItem
+
+    let section: MenuBarSection.Name
 
     private var image: NSImage? {
         guard
@@ -439,6 +441,12 @@ private struct MenuBarSearchItemView: View {
             }
             Text(item.displayName)
             Spacer()
+            Text(section.searchTitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(.quaternary, in: Capsule())
             imageViewWithBackground
         }
         .padding(8)
@@ -464,6 +472,16 @@ private struct MenuBarSearchItemView: View {
                 Image(nsImage: image)
                     .frame(height: 24)
             }
+        }
+    }
+}
+
+private extension MenuBarSection.Name {
+    var searchTitle: LocalizedStringKey {
+        switch self {
+        case .visible: "Visible"
+        case .hidden: "Hidden"
+        case .alwaysHidden: "Always-Hidden"
         }
     }
 }

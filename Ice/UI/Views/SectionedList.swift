@@ -21,6 +21,7 @@ struct SectionedList<ItemID: Hashable>: View {
 
     @State private var scrollIndicatorsFlashTrigger = 0
 
+    let alternateAction: ((ItemID) -> Void)?
     let spacing: CGFloat
 
     private(set) var contentPadding = EdgeInsets()
@@ -46,7 +47,13 @@ struct SectionedList<ItemID: Hashable>: View {
     }
 
     /// Creates a sectioned list with the given selection, spacing, and items.
-    init(selection: Binding<ItemID?>, items: Binding<[SectionedListItem<ItemID>]>, spacing: CGFloat = 0) {
+    init(
+        selection: Binding<ItemID?>,
+        items: Binding<[SectionedListItem<ItemID>]>,
+        spacing: CGFloat = 0,
+        alternateAction: ((ItemID) -> Void)? = nil
+    ) {
+        self.alternateAction = alternateAction
         self._selection = selection
         self._items = items
         self.spacing = spacing
@@ -88,10 +95,19 @@ struct SectionedList<ItemID: Hashable>: View {
                 }
             }
         }
-        .onKeyDown(key: .return) {
-            DispatchQueue.main.async {
-                items.first { $0.id == selection }?.action?()
+        .localEventMonitor(mask: .keyDown) { event in
+            guard event.keyCode == KeyCode.return.rawValue, let selection else {
+                return event
             }
+            let alternate = event.modifierFlags.contains(.option)
+            DispatchQueue.main.async {
+                if alternate, let alternateAction {
+                    alternateAction(selection)
+                } else {
+                    items.first { $0.id == selection }?.action?()
+                }
+            }
+            return nil
         }
         .task {
             scrollIndicatorsFlashTrigger += 1

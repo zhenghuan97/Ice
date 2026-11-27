@@ -9,12 +9,10 @@ import SwiftUI
 struct BetaBadge: View {
     var body: some View {
         Text("BETA")
-            .font(.caption.bold())
+            .font(.caption2.weight(.semibold))
             .padding(.horizontal, 6)
-            .background {
-                Capsule(style: .circular)
-                    .stroke()
-            }
-            .foregroundStyle(.green)
+            .padding(.vertical, 2)
+            .foregroundStyle(.secondary)
+            .background(.quaternary, in: Capsule())
     }
 }

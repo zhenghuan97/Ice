@@ -26,7 +26,7 @@ struct IceSection<Header: View, Content: View, Footer: View>: View {
     private var hasDividers: Bool { options.contains(.hasDividers) }
 
     init(
-        spacing: CGFloat = 10,
+        spacing: CGFloat = 12,
         options: IceSectionOptions = .default,
         @ViewBuilder header: () -> Header,
         @ViewBuilder content: () -> Content,
@@ -40,7 +40,7 @@ struct IceSection<Header: View, Content: View, Footer: View>: View {
     }
 
     init(
-        spacing: CGFloat = 10,
+        spacing: CGFloat = 12,
         options: IceSectionOptions = .default,
         @ViewBuilder content: () -> Content,
         @ViewBuilder footer: () -> Footer
@@ -55,7 +55,7 @@ struct IceSection<Header: View, Content: View, Footer: View>: View {
     }
 
     init(
-        spacing: CGFloat = 10,
+        spacing: CGFloat = 12,
         options: IceSectionOptions = .default,
         @ViewBuilder header: () -> Header,
         @ViewBuilder content: () -> Content
@@ -70,7 +70,7 @@ struct IceSection<Header: View, Content: View, Footer: View>: View {
     }
 
     init(
-        spacing: CGFloat = 10,
+        spacing: CGFloat = 12,
         options: IceSectionOptions = .default,
         @ViewBuilder content: () -> Content
     ) where Header == EmptyView, Footer == EmptyView {
@@ -85,7 +85,7 @@ struct IceSection<Header: View, Content: View, Footer: View>: View {
 
     init(
         _ title: LocalizedStringKey,
-        spacing: CGFloat = 10,
+        spacing: CGFloat = 12,
         options: IceSectionOptions = .default,
         @ViewBuilder content: () -> Content
     ) where Header == Text, Footer == EmptyView {
@@ -99,8 +99,9 @@ struct IceSection<Header: View, Content: View, Footer: View>: View {
 
     var body: some View {
         if isBordered {
-            IceGroupBox(padding: spacing) {
+            IceGroupBox {
                 header
+                    .accessibilityAddTraits(.isHeader)
             } content: {
                 dividedContent
             } footer: {
@@ -109,6 +110,7 @@ struct IceSection<Header: View, Content: View, Footer: View>: View {
         } else {
             VStack(alignment: .leading) {
                 header
+                    .accessibilityAddTraits(.isHeader)
                 dividedContent
                 footer
             }
