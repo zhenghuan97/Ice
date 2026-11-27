@@ -68,43 +68,49 @@ struct MenuBarItem {
     /// A name associated with the item that is suited for display to
     /// the user.
     var displayName: String {
-        var fallback: String { "Unknown" }
+        systemItemName.map { String(localized: $0) } ?? applicationDisplayName
+    }
+
+    /// English aliases for system items allow searches in either language.
+    var englishDisplayName: String {
+        systemItemName?.key ?? applicationDisplayName
+    }
+
+    private var applicationDisplayName: String {
         guard let owningApplication else {
-            return ownerName ?? title ?? fallback
+            return ownerName ?? title ?? String(localized: "Unknown")
         }
-        var bestName: String {
-            owningApplication.localizedName ??
-            ownerName ??
-            owningApplication.bundleIdentifier ??
-            fallback
+        let namespace = MenuBarItemInfo.Namespace(owningApplication.bundleIdentifier)
+        if let title, namespace == .controlCenter || namespace == .systemUIServer {
+            return title
         }
-        guard let title else {
-            return bestName
-        }
-        // by default, use the application name, but handle a few special cases
-        return switch MenuBarItemInfo.Namespace(owningApplication.bundleIdentifier) {
+        return owningApplication.localizedName ?? ownerName ?? owningApplication.bundleIdentifier ?? String(localized: "Unknown")
+    }
+
+    private var systemItemName: LocalizedStringResource? {
+        guard let title, let owningApplication else { return nil }
+        switch MenuBarItemInfo.Namespace(owningApplication.bundleIdentifier) {
         case .controlCenter:
             switch title {
-            case "AccessibilityShortcuts": "Accessibility Shortcuts"
-            case "BentoBox": bestName // Control Center
-            case "FocusModes": "Focus"
-            case "KeyboardBrightness": "Keyboard Brightness"
-            case "MusicRecognition": "Music Recognition"
-            case "NowPlaying": "Now Playing"
-            case "ScreenMirroring": "Screen Mirroring"
-            case "StageManager": "Stage Manager"
-            case "UserSwitcher": "Fast User Switching"
-            case "WiFi": "Wi-Fi"
-            default: title
+            case "AccessibilityShortcuts": return LocalizedStringResource("Accessibility Shortcuts")
+            case "BentoBox": return LocalizedStringResource("Control Center")
+            case "FocusModes": return LocalizedStringResource("Focus")
+            case "KeyboardBrightness": return LocalizedStringResource("Keyboard Brightness")
+            case "MusicRecognition": return LocalizedStringResource("Music Recognition")
+            case "NowPlaying": return LocalizedStringResource("Now Playing")
+            case "ScreenMirroring": return LocalizedStringResource("Screen Mirroring")
+            case "StageManager": return LocalizedStringResource("Stage Manager")
+            case "UserSwitcher": return LocalizedStringResource("Fast User Switching")
+            case "WiFi": return LocalizedStringResource("Wi-Fi")
+            default: return nil
             }
         case .systemUIServer:
             switch title {
-            case "TimeMachine.TMMenuExtraHost"/*Sonoma*/, "TimeMachineMenuExtra.TMMenuExtraHost"/*Sequoia*/: "Time Machine"
-            default: title
+            case "TimeMachine.TMMenuExtraHost", "TimeMachineMenuExtra.TMMenuExtraHost": return LocalizedStringResource("Time Machine")
+            default: return nil
             }
-        case MenuBarItemInfo.Namespace("com.apple.Passwords.MenuBarExtra"): "Passwords"
-        default:
-            bestName
+        case MenuBarItemInfo.Namespace("com.apple.Passwords.MenuBarExtra"): return LocalizedStringResource("Passwords")
+        default: return nil
         }
     }
 

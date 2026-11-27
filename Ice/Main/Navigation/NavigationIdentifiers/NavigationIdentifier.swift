@@ -14,7 +14,3 @@ protocol NavigationIdentifier: CaseIterable, Hashable, Identifiable, RawRepresen
 extension NavigationIdentifier where ID == Int {
     var id: Int { hashValue }
 }
-
-extension NavigationIdentifier where RawValue == String {
-    var localized: LocalizedStringKey { LocalizedStringKey(rawValue) }
-}

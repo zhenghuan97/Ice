@@ -17,13 +17,8 @@ struct AdvancedSettingsPane: View {
         appState.settingsManager.advancedSettingsManager
     }
 
-    private func formattedToSeconds(_ interval: TimeInterval) -> LocalizedStringKey {
-        let formatted = interval.formatted()
-        return if interval == 1 {
-            LocalizedStringKey(formatted + " second")
-        } else {
-            LocalizedStringKey(formatted + " seconds")
-        }
+    private func formattedToSeconds(_ interval: TimeInterval) -> String {
+        Duration.seconds(interval).formatted(.units(allowed: [.seconds], width: .wide, fractionalPart: .show(length: interval == interval.rounded() ? 0 : 1)))
     }
 
     var body: some View {
@@ -58,19 +53,10 @@ struct AdvancedSettingsPane: View {
     private var showSectionDividers: some View {
         Toggle("Show section dividers", isOn: manager.bindings.showSectionDividers)
             .annotation {
-                HStack(spacing: 2) {
-                    Text("Insert divider items")
-                    if let nsImage = ControlItemImage.builtin(.chevronLarge).nsImage(for: appState) {
-                        HStack(spacing: 0) {
-                            Text("(")
-                                .font(.body.monospaced().bold())
-                            Image(nsImage: nsImage)
-                                .padding(.horizontal, -2)
-                            Text(")")
-                                .font(.body.monospaced().bold())
-                        }
-                    }
-                    Text("between sections")
+                if let nsImage = ControlItemImage.builtin(.chevronLarge).nsImage(for: appState) {
+                    Text("Insert divider items (\(Image(nsImage: nsImage))) between sections")
+                } else {
+                    Text("Insert divider items between sections")
                 }
             }
     }
@@ -98,11 +84,12 @@ struct AdvancedSettingsPane: View {
     private var showOnHoverDelaySlider: some View {
         IceLabeledContent {
             IceSlider(
-                formattedToSeconds(manager.showOnHoverDelay),
                 value: manager.bindings.showOnHoverDelay,
                 in: 0...1,
                 step: 0.1
-            )
+            ) {
+                Text(verbatim: formattedToSeconds(manager.showOnHoverDelay))
+            }
         } label: {
             Text("Show on hover delay")
                 .frame(minHeight: .compactSliderMinHeight)
@@ -118,11 +105,12 @@ struct AdvancedSettingsPane: View {
     private var tempShowIntervalSlider: some View {
         IceLabeledContent {
             IceSlider(
-                formattedToSeconds(manager.tempShowInterval),
                 value: manager.bindings.tempShowInterval,
                 in: 0...30,
                 step: 1
-            )
+            ) {
+                Text(verbatim: formattedToSeconds(manager.tempShowInterval))
+            }
         } label: {
             Text("Temporarily shown item delay")
                 .frame(minHeight: .compactSliderMinHeight)

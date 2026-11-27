@@ -23,6 +23,15 @@ final class MenuBarSection {
             }
         }
 
+        /// The localized section title.
+        var localizedDisplayString: String {
+            switch self {
+            case .visible: String(localized: "Visible Section")
+            case .hidden: String(localized: "Hidden Section")
+            case .alwaysHidden: String(localized: "Always-Hidden Section")
+            }
+        }
+
         /// A string to use for logging purposes.
         var logString: String {
             switch self {
