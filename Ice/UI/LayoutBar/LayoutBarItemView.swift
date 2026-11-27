@@ -34,7 +34,9 @@ final class LayoutBarItemView: NSView {
     /// The image displayed inside the view.
     private var image: NSImage? {
         didSet {
-            if
+            if !item.hasRealWindowID {
+                setFrameSize(CGSize(width: max(24, item.frame.width), height: max(22, item.frame.height)))
+            } else if
                 let image,
                 let screen = appState?.imageCache.screen
             {
@@ -73,6 +75,11 @@ final class LayoutBarItemView: NSView {
 
         // set the frame to the full item frame size; the image will be centered when displayed
         super.init(frame: CGRect(origin: .zero, size: item.frame.size))
+        if !item.hasRealWindowID {
+            image = item.owningApplication?.icon ?? NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: item.displayName)
+            setAccessibilityElement(true)
+            setAccessibilityLabel(item.displayName)
+        }
         unregisterDraggedTypes()
 
         self.toolTip = item.isMovable ? item.displayName : String(localized: "macOS prohibits \"\(item.displayName)\" from being moved.")
@@ -123,8 +130,13 @@ final class LayoutBarItemView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if !isDraggingPlaceholder {
+            let imageBounds = if item.hasRealWindowID {
+                bounds
+            } else {
+                CGRect(x: bounds.midX - 10, y: bounds.midY - 10, width: 20, height: 20)
+            }
             image?.draw(
-                in: bounds,
+                in: imageBounds,
                 from: .zero,
                 operation: .sourceOver,
                 fraction: isEnabled ? 1.0 : 0.67
@@ -157,7 +169,7 @@ final class LayoutBarItemView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard item.isMovable, let appState, let container = superview as? LayoutBarContainer else {
+        guard item.hasRealWindowID, item.isMovable, let appState, let container = superview as? LayoutBarContainer else {
             return nil
         }
         let menu = NSMenu()
@@ -218,6 +230,9 @@ final class LayoutBarItemView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         super.mouseDragged(with: event)
+        guard item.hasRealWindowID else {
+            return
+        }
 
         guard isEnabled else {
             let alert = provideAlertForDisabledItem()

@@ -66,7 +66,37 @@ final class ControlItem {
         guard let window else {
             return nil
         }
-        return CGWindowID(window.windowNumber)
+        return UInt32(exactly: window.windowNumber)
+    }
+
+    /// The current control-item frame in Quartz screen coordinates.
+    var frame: CGRect? {
+        guard isAddedToMenuBar else {
+            return nil
+        }
+        if let windowID, let frame = Bridging.getWindowFrame(for: windowID) {
+            return frame
+        }
+        guard let frame = window?.frame, let primaryScreen = NSScreen.screens.first else {
+            return nil
+        }
+        return CGRect(x: frame.minX, y: primaryScreen.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    var accessibilitySnapshot: AXMenuBarItemSnapshot? {
+        guard let frame else {
+            return nil
+        }
+        return AXMenuBarItemSnapshot(
+            element: nil,
+            pid: ProcessInfo.processInfo.processIdentifier,
+            bundleIdentifier: Constants.bundleIdentifier,
+            identifier: identifier.rawValue,
+            title: identifier.rawValue,
+            detail: nil,
+            frame: frame,
+            isOverflowed: false
+        )
     }
 
     /// A Boolean value that indicates whether the control item serves as
@@ -98,8 +128,28 @@ final class ControlItem {
             }
         }
 
+        var shouldBeVisible = false
+        if #available(macOS 26.0, *) {
+            switch identifier {
+            case .iceIcon:
+                shouldBeVisible = appState.settingsManager.generalSettingsManager.showIceIcon
+                Defaults.ifPresent(key: .showIceIcon, assign: &shouldBeVisible)
+            case .hidden:
+                shouldBeVisible = true
+            case .alwaysHidden:
+                shouldBeVisible = appState.settingsManager.advancedSettingsManager.enableAlwaysHiddenSection
+                Defaults.ifPresent(key: .enableAlwaysHiddenSection, assign: &shouldBeVisible)
+            }
+            if shouldBeVisible {
+                StatusItemDefaults[.visibleCC, autosaveName] = true
+            }
+        }
+
         self.statusItem = NSStatusBar.system.statusItem(withLength: 0)
         self.statusItem.autosaveName = autosaveName
+        if shouldBeVisible {
+            self.statusItem.isVisible = true
+        }
         self.identifier = identifier
         self.appState = appState
 
@@ -111,7 +161,9 @@ final class ControlItem {
         // we need the control item to always be present to act as a delimiter. The new solution
         // is to remove the constraint that prevents status items from having a length of zero,
         // then resize the content view. FIXME: Find a replacement for this.
-        if
+        if #available(macOS 26.0, *) {
+            self.constraint = nil
+        } else if
             let button = statusItem.button,
             let constraints = button.window?.contentView?.constraintsAffectingLayout(for: .horizontal),
             let constraint = constraints.first(where: Predicates.controlItemConstraint(button: button))
@@ -153,6 +205,10 @@ final class ControlItem {
                 else {
                     return
                 }
+                if #available(macOS 26.0, *) {
+                    updateModernLength(isVisible: isVisible, state: state)
+                    return
+                }
                 if isVisible {
                     statusItem.length = switch section.name {
                     case .visible: Lengths.standard
@@ -174,6 +230,19 @@ final class ControlItem {
                 }
             }
             .store(in: &c)
+
+        if #available(macOS 26.0, *) {
+            NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+                .merge(with: NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification))
+                .debounce(for: 0.15, scheduler: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self else {
+                        return
+                    }
+                    updateModernLength(isVisible: isVisible, state: state)
+                }
+                .store(in: &c)
+        }
 
         constraint?.publisher(for: \.isActive)
             .removeDuplicates()
@@ -314,6 +383,56 @@ final class ControlItem {
         }
 
         cancellables = c
+    }
+
+    @available(macOS 26.0, *)
+    func updateModernLength(isVisible: Bool, state: HidingState) {
+        let length: CGFloat
+        if !isVisible {
+            length = 0
+        } else if isSectionDivider && state == .hideItems {
+            if appState?.itemManager.hasInitialAXSnapshot == false && AXIsProcessTrusted() {
+                // Establish section order before the spacer can remove items from the AX tree.
+                length = 0
+            } else if
+                identifier == .alwaysHidden,
+                appState?.menuBarManager.section(withName: .hidden)?.controlItem.state == .hideItems
+            {
+                // The rightmost spacer also pushes the always-hidden section into overflow.
+                length = 0
+            } else if let screen = window?.screen ?? NSScreen.main {
+                length = safeExpandedLength(for: screen)
+            } else {
+                length = 0
+            }
+        } else {
+            length = Lengths.standard
+        }
+        if statusItem.length != length {
+            statusItem.length = length
+        }
+    }
+
+    @available(macOS 26.0, *)
+    private func safeExpandedLength(for screen: NSScreen) -> CGFloat {
+        let bounds = screen.frame
+        let margin: CGFloat = 24 // Scene status-item padding and room for system layout.
+        let rightEdge = window.map { $0.frame.maxX }
+        let leftEdge: CGFloat
+        let maximum: CGFloat
+        if let rightArea = screen.auxiliaryTopRightArea {
+            leftEdge = rightArea.minX
+            maximum = rightArea.width - margin
+        } else {
+            let applicationMenu = appState?.menuBarManager.getApplicationMenuFrame(for: screen.displayID)
+            leftEdge = applicationMenu?.maxX ?? bounds.minX + bounds.width * 0.3
+            maximum = bounds.width * 0.65
+        }
+
+        if let rightEdge, rightEdge > leftEdge, rightEdge <= bounds.maxX {
+            return max(0, min(maximum, rightEdge - leftEdge - margin))
+        }
+        return max(0, min(maximum, bounds.maxX - leftEdge - 200 - margin))
     }
 
     /// Sets the initial configuration for the status item.
@@ -550,6 +669,9 @@ final class ControlItem {
 
     /// Adds the control item to the menu bar.
     func addToMenuBar() {
+        if #available(macOS 26.0, *) {
+            StatusItemDefaults[.visibleCC, identifier.rawValue] = true
+        }
         guard !isAddedToMenuBar else {
             return
         }

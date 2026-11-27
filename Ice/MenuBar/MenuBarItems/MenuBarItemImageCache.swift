@@ -117,7 +117,7 @@ final class MenuBarItemImageCache: ObservableObject {
         var windowIDs = [CGWindowID]()
         var frame = CGRect.null
 
-        for item in items {
+        for item in items where item.hasRealWindowID {
             let windowID = item.windowID
             guard
                 // Use the most up-to-date window frame.
@@ -130,6 +130,10 @@ final class MenuBarItemImageCache: ObservableObject {
             itemFrames[windowID] = itemFrame
             windowIDs.append(windowID)
             frame = frame.union(itemFrame)
+        }
+
+        guard !windowIDs.isEmpty else {
+            return [:]
         }
 
         if

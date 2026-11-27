@@ -74,9 +74,13 @@ struct LayoutBar: View {
             }
     }
 
+    private var sectionHasAccessibilityItems: Bool {
+        appState.itemManager.itemCache[section.name].contains { !$0.hasRealWindowID }
+    }
+
     @ViewBuilder
     private var conditionalBody: some View {
-        if !isEmpty && imageCache.cacheFailed(for: section.name) {
+        if !isEmpty && !sectionHasAccessibilityItems && imageCache.cacheFailed(for: section.name) {
             Text("Unable to display menu bar items")
                 .foregroundStyle(menuBarManager.averageColorInfo?.color.brightness ?? 0 > 0.67 ? .black : .white)
         } else {

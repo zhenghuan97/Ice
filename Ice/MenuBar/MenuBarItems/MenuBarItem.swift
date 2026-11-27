@@ -10,29 +10,39 @@ import Cocoa
 /// A representation of an item in the menu bar.
 struct MenuBarItem {
     /// The item's window.
-    let window: WindowInfo
+    let window: WindowInfo?
+
+    private let snapshot: AXMenuBarItemSnapshot?
+    private let compatibilityID: CGWindowID
+
+    var axElement: AXUIElement? { snapshot?.element }
+    var axIdentifier: String? { snapshot?.identifier }
+    var axFrame: CGRect? { snapshot?.frame }
+    var isOverflowed: Bool { snapshot?.isOverflowed ?? false }
+    var realWindowID: CGWindowID? { window?.windowID }
+    var hasRealWindowID: Bool { realWindowID != nil }
 
     /// The menu bar item info associated with this item.
     let info: MenuBarItemInfo
 
-    /// The identifier of the item's window.
+    /// An identity for existing UI clients. Use `realWindowID` with window server APIs.
     var windowID: CGWindowID {
-        window.windowID
+        compatibilityID
     }
 
     /// The frame of the item's window.
     var frame: CGRect {
-        window.frame
+        snapshot?.frame ?? window?.frame ?? .zero
     }
 
     /// The title of the item's window.
     var title: String? {
-        window.title
+        snapshot?.title ?? window?.title
     }
 
     /// A Boolean value that indicates whether the item is on screen.
     var isOnScreen: Bool {
-        window.isOnScreen
+        snapshot.map { !$0.isOverflowed } ?? window?.isOnScreen ?? false
     }
 
     /// A Boolean value that indicates whether the item can be moved.
@@ -49,7 +59,7 @@ struct MenuBarItem {
 
     /// The process identifier of the application that owns the item.
     var ownerPID: pid_t {
-        window.ownerPID
+        snapshot?.pid ?? window?.ownerPID ?? 0
     }
 
     /// The name of the application that owns the item.
@@ -57,12 +67,15 @@ struct MenuBarItem {
     /// This may have a value when ``owningApplication`` does not have
     /// a localized name.
     var ownerName: String? {
-        window.ownerName
+        window?.ownerName
     }
 
     /// The application that owns the item.
     var owningApplication: NSRunningApplication? {
-        window.owningApplication
+        if let snapshot {
+            return NSRunningApplication(processIdentifier: snapshot.pid)
+        }
+        return window?.owningApplication
     }
 
     /// A name associated with the item that is suited for display to
@@ -77,6 +90,9 @@ struct MenuBarItem {
     }
 
     private var applicationDisplayName: String {
+        if let snapshot, snapshot.bundleIdentifier == "com.apple.MenuBarAgent" {
+            return snapshot.detail ?? snapshot.title ?? snapshot.identifier ?? String(localized: "Unknown")
+        }
         guard let owningApplication else {
             return ownerName ?? title ?? String(localized: "Unknown")
         }
@@ -88,6 +104,22 @@ struct MenuBarItem {
     }
 
     private var systemItemName: LocalizedStringResource? {
+        if let snapshot {
+            switch snapshot.bundleIdentifier {
+            case "com.apple.MenuBarAgent", "com.apple.controlcenter":
+                switch snapshot.identifier {
+                case "com.apple.menuextra.battery": return LocalizedStringResource("Battery")
+                case "com.apple.menuextra.clock": return LocalizedStringResource("Clock")
+                case "com.apple.menuextra.controlcenter": return LocalizedStringResource("Control Center")
+                case "com.apple.menuextra.now-playing": return LocalizedStringResource("Now Playing")
+                case "com.apple.menuextra.wifi": return LocalizedStringResource("Wi-Fi")
+                default: break
+                }
+            case "com.apple.TextInputMenuAgent": return LocalizedStringResource("Input Menu")
+            case "com.apple.campo" where snapshot.title == "Spotlight": return LocalizedStringResource("Spotlight")
+            default: break
+            }
+        }
         guard let title, let owningApplication else { return nil }
         switch MenuBarItemInfo.Namespace(owningApplication.bundleIdentifier) {
         case .controlCenter:
@@ -117,6 +149,9 @@ struct MenuBarItem {
     /// A Boolean value that indicates whether the item is currently
     /// in the menu bar.
     var isCurrentlyInMenuBar: Bool {
+        if !hasRealWindowID {
+            return AXMenuBarItemProvider.shared.items.contains { $0.windowID == windowID }
+        }
         let list = Set(Bridging.getWindowList(option: .menuBarItems))
         return list.contains(windowID)
     }
@@ -133,7 +168,24 @@ struct MenuBarItem {
     /// certain that the window is valid.
     private init(uncheckedItemWindow itemWindow: WindowInfo) {
         self.window = itemWindow
+        self.snapshot = nil
+        self.compatibilityID = itemWindow.windowID
         self.info = MenuBarItemInfo(uncheckedItemWindow: itemWindow)
+    }
+
+    init(snapshot: AXMenuBarItemSnapshot, compatibilityID: CGWindowID, occurrence: Int) {
+        self.window = nil
+        self.snapshot = snapshot
+        self.compatibilityID = compatibilityID
+        switch snapshot.identifier {
+        case "com.apple.menuextra.clock": self.info = .clock
+        case "com.apple.menuextra.controlcenter": self.info = .controlCenter
+        default:
+            let namespace = MenuBarItemInfo.Namespace(snapshot.bundleIdentifier ?? "pid-\(snapshot.pid)")
+            let title = snapshot.identifier ?? "AXMenuExtra"
+            let uniqueTitle = occurrence == 0 ? title : "\(title)-\(occurrence)"
+            self.info = MenuBarItemInfo(namespace: namespace, title: uniqueTitle)
+        }
     }
 
     /// Creates a menu bar item.
@@ -178,6 +230,16 @@ extension MenuBarItem {
     ///   - activeSpaceOnly: A Boolean value that indicates whether only the menu bar items
     ///     that are on the active space should be returned.
     static func getMenuBarItems(on display: CGDirectDisplayID? = nil, onScreenOnly: Bool, activeSpaceOnly: Bool) -> [MenuBarItem] {
+        let axItems = AXMenuBarItemProvider.shared.items
+        if !axItems.isEmpty {
+            return axItems.filter { item in
+                (!onScreenOnly || item.isOnScreen) && (display.map { CGDisplayBounds($0).intersects(item.frame) } ?? true)
+            }
+        }
+        return getWindowItems(on: display, onScreenOnly: onScreenOnly, activeSpaceOnly: activeSpaceOnly)
+    }
+
+    static func getWindowItems(on display: CGDirectDisplayID? = nil, onScreenOnly: Bool, activeSpaceOnly: Bool) -> [MenuBarItem] {
         var option: Bridging.WindowListOption = [.menuBarItems]
 
         var titlePredicate: (MenuBarItem) -> Bool = { _ in true }
@@ -213,7 +275,12 @@ extension MenuBarItem {
 // MARK: MenuBarItem: Equatable
 extension MenuBarItem: Equatable {
     static func == (lhs: MenuBarItem, rhs: MenuBarItem) -> Bool {
-        lhs.window == rhs.window
+        if lhs.hasRealWindowID && rhs.hasRealWindowID {
+            return lhs.window == rhs.window
+        }
+        return !lhs.hasRealWindowID && !rhs.hasRealWindowID && lhs.windowID == rhs.windowID &&
+            lhs.frame == rhs.frame && lhs.isOverflowed == rhs.isOverflowed && lhs.title == rhs.title &&
+            lhs.snapshot?.detail == rhs.snapshot?.detail && (lhs.axElement != nil) == (rhs.axElement != nil)
     }
 }
 
@@ -221,6 +288,9 @@ extension MenuBarItem: Equatable {
 extension MenuBarItem: Hashable {
     func hash(into hasher: inout Hasher) {
         hasher.combine(window)
+        if !hasRealWindowID {
+            hasher.combine(windowID)
+        }
     }
 }
 

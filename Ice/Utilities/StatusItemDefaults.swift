@@ -55,4 +55,7 @@ extension StatusItemDefaults.Key<CGFloat> {
 extension StatusItemDefaults.Key<Bool> {
     /// String key: "NSStatusItem Visible autosaveName"
     static let visible = Self(rawValue: "Visible")
+
+    /// Visibility in Control Center on macOS 26 and later.
+    static let visibleCC = Self(rawValue: "VisibleCC")
 }

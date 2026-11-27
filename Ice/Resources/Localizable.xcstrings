@@ -291,6 +291,16 @@
         }
       }
     },
+    "Battery" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电池"
+          }
+        }
+      }
+    },
     "BETA" : {
       "localizations" : {
         "zh-Hans" : {
@@ -447,6 +457,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "点按渐变条添加色标 · 连按两下色标以均匀分布 · 按 Delete 键移除所选色标"
+          }
+        }
+      }
+    },
+    "Clock" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "时钟"
           }
         }
       }
@@ -1107,6 +1127,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ice 将重新启动含有菜单栏项目的应用。你可能需要手动重新打开部分应用。"
+          }
+        }
+      }
+    },
+    "Input Menu" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入法菜单"
           }
         }
       }
@@ -2137,6 +2167,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分离药丸"
+          }
+        }
+      }
+    },
+    "Spotlight" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聚焦搜索"
           }
         }
       }

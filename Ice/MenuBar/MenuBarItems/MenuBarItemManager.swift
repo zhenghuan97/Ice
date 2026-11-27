@@ -120,6 +120,12 @@ final class MenuBarItemManager: ObservableObject {
 
     /// Cached window identifiers for the most recent items.
     private var cachedItemWindowIDs = [CGWindowID]()
+    private var cachedAXItems: [MenuBarItem]?
+    var hasInitialAXSnapshot: Bool { cachedAXItems != nil }
+    private var isRefreshingAXItems = false
+    private var needsAXRefresh = false
+    private var needsForcedAXRefresh = false
+    private var axRefreshWaiters = [CheckedContinuation<Void, Never>]()
 
     /// Context values for the current temporarily shown items.
     private var tempShownItemContexts = [TempShownItemContext]()
@@ -212,6 +218,31 @@ final class MenuBarItemManager: ObservableObject {
                 }
             }
             .store(in: &c)
+
+        if #available(macOS 26.0, *), let appState {
+            let controls = appState.menuBarManager.sections.map(\.controlItem)
+            let changes = controls.flatMap { control in
+                [
+                    control.$state.mapToVoid().eraseToAnyPublisher(),
+                    control.$windowFrame.removeDuplicates().mapToVoid().eraseToAnyPublisher(),
+                    control.$isVisible.mapToVoid().eraseToAnyPublisher(),
+                ]
+            }
+            Publishers.MergeMany(changes)
+                .debounce(for: 0.15, scheduler: DispatchQueue.main)
+                .sink { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    for control in controls where control.isSectionDivider {
+                        control.updateModernLength(isVisible: control.isVisible, state: control.state)
+                    }
+                    Task {
+                        await self.cacheItemsIfNeeded()
+                    }
+                }
+                .store(in: &c)
+        }
 
         Publishers.Merge(
             UniversalEventMonitor.publisher(for: mouseTrackingMask),
@@ -328,6 +359,11 @@ extension MenuBarItemManager {
     /// Caches the current menu bar items if needed, ensuring that the control
     /// items are in the correct order.
     func cacheItemsIfNeeded(force: Bool = false) async {
+        if #available(macOS 26.0, *), AXIsProcessTrusted() {
+            await cacheAXItems(force: force)
+            return
+        }
+
         do {
             try await waitForItemsToStopMoving(timeout: .seconds(1))
         } catch is TaskTimeoutError {
@@ -341,15 +377,26 @@ extension MenuBarItemManager {
         }
 
         let itemWindowIDs = Bridging.getWindowList(option: [.menuBarItems, .activeSpace])
+        if itemWindowIDs.isEmpty && AXIsProcessTrusted() {
+            await cacheAXItems(force: force)
+            return
+        }
         if !force && cachedItemWindowIDs == itemWindowIDs {
             logSkippingCache(reason: "item windows have not changed")
             return
-        } else {
-            cachedItemWindowIDs = itemWindowIDs
         }
 
-        var items = MenuBarItem.getMenuBarItems(onScreenOnly: false, activeSpaceOnly: true)
+        var items = MenuBarItem.getWindowItems(onScreenOnly: false, activeSpaceOnly: true)
         let hadDetectedItems = !items.isEmpty
+        if
+            !hadDetectedItems,
+            AXIsProcessTrusted(),
+            !itemWindowIDs.contains(where: { WindowInfo(windowID: $0)?.isMenuBarItem == true })
+        {
+            await cacheAXItems(force: force)
+            return
+        }
+        cachedItemWindowIDs = itemWindowIDs
 
         let hiddenControlItem = items.firstIndex(matching: .hiddenControlItem).map { items.remove(at: $0) }
         let alwaysHiddenControlItem = items.firstIndex(matching: .alwaysHiddenControlItem).map { items.remove(at: $0) }
@@ -381,6 +428,76 @@ extension MenuBarItemManager {
             itemCache.clear()
             lastCacheError = .controlItemOrderFailed
         }
+    }
+    private func cacheAXItems(force: Bool) async {
+        guard let appState else {
+            return
+        }
+        needsAXRefresh = true
+        needsForcedAXRefresh = needsForcedAXRefresh || force
+        guard !isRefreshingAXItems else {
+            await withCheckedContinuation { axRefreshWaiters.append($0) }
+            return
+        }
+        isRefreshingAXItems = true
+        defer {
+            isRefreshingAXItems = false
+            for waiter in axRefreshWaiters {
+                waiter.resume()
+            }
+            axRefreshWaiters.removeAll()
+        }
+
+        repeat {
+            let force = needsForcedAXRefresh
+            needsAXRefresh = false
+            needsForcedAXRefresh = false
+            let controls = appState.menuBarManager.sections.map(\.controlItem)
+            let items = await AXMenuBarItemProvider.shared.refresh(
+                force: force,
+                controls: controls.compactMap(\.accessibilitySnapshot)
+            )
+            let isInitialScan = !hasInitialAXSnapshot
+            if force || cachedAXItems != items {
+                cachedAXItems = items
+                applyAXItems(items)
+            }
+            if isInitialScan, #available(macOS 26.0, *) {
+                for control in controls where control.isSectionDivider {
+                    control.updateModernLength(isVisible: control.isVisible, state: control.state)
+                }
+            }
+        } while needsAXRefresh
+    }
+
+    private func applyAXItems(_ items: [MenuBarItem]) {
+        let hidden = items.first { $0.info == .hiddenControlItem }
+        let alwaysHidden = items.first { $0.info == .alwaysHiddenControlItem }
+        let visible = items.first { $0.info == .iceIcon }
+        let previousSections = MenuBarSection.Name.allCases.reduce(into: [CGWindowID: MenuBarSection.Name]()) { result, section in
+            for item in itemCache[section] {
+                result[item.windowID] = section
+            }
+        }
+        var cache = ItemCache()
+        for item in items where item.info != .hiddenControlItem && item.info != .alwaysHiddenControlItem {
+            let section: MenuBarSection.Name
+            if item.info == .iceIcon {
+                section = .visible
+            } else if item.isOverflowed, let previous = previousSections[item.windowID] {
+                // Collapsed items can share the same AX frame. Retain their last known section.
+                section = previous
+            } else if let alwaysHidden, item.frame.midX < alwaysHidden.frame.minX {
+                section = .alwaysHidden
+            } else if let boundary = hidden ?? visible {
+                section = item.isOverflowed || item.frame.midX < boundary.frame.minX ? .hidden : .visible
+            } else {
+                section = item.isOverflowed ? .hidden : .visible
+            }
+            cache[section].append(item)
+        }
+        itemCache = cache
+        lastCacheError = cache.allItems.isEmpty ? .noMenuBarItemsDetected : nil
     }
 }
 
@@ -603,7 +720,7 @@ extension MenuBarItemManager {
     ///
     /// - Parameter item: The item to return the current frame for.
     private func getCurrentFrame(for item: MenuBarItem) -> CGRect? {
-        guard let frame = Bridging.getWindowFrame(for: item.window.windowID) else {
+        guard item.hasRealWindowID, let frame = Bridging.getWindowFrame(for: item.windowID) else {
             Logger.itemManager.error("Couldn't get current frame for \(item.logString)")
             return nil
         }
@@ -1092,6 +1209,9 @@ extension MenuBarItemManager {
     ///   - item: A menu bar item to move.
     ///   - destination: A destination to move the menu bar item.
     func move(item: MenuBarItem, to destination: MoveDestination) async throws {
+        guard item.hasRealWindowID else {
+            throw EventError(code: .invalidItem, item: item)
+        }
         if try itemHasCorrectPosition(item: item, for: destination) {
             Logger.itemManager.debug("\(item.logString) is already in the correct position")
             return
@@ -1187,6 +1307,9 @@ extension MenuBarItemManager {
 extension MenuBarItemManager {
     /// Clicks the given menu bar item with the given mouse button.
     func click(item: MenuBarItem, with mouseButton: CGMouseButton) async throws {
+        guard item.hasRealWindowID else {
+            throw EventError(code: .invalidItem, item: item)
+        }
         guard let source = CGEventSource(stateID: .hidSystemState) else {
             throw EventError(code: .invalidEventSource, item: item)
         }
@@ -1317,6 +1440,9 @@ extension MenuBarItemManager {
     ///     clicked once movement is finished.
     ///   - mouseButton: The mouse button of the click.
     func tempShowItem(_ item: MenuBarItem, clickWhenFinished: Bool, mouseButton: CGMouseButton) {
+        guard item.hasRealWindowID else {
+            return
+        }
         if
             let latest = MenuBarItem(windowID: item.windowID),
             latest.isOnScreen
