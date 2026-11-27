@@ -3,11 +3,15 @@
 //  Ice
 //
 
+import AXSwift
 import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var navigationState: AppNavigationState
     @Environment(\.sidebarRowSize) var sidebarRowSize
+
+    @State private var hasAccessibility = true
+    @State private var hasScreenRecording = true
 
     private var sidebarWidth: CGFloat {
         switch sidebarRowSize {
@@ -48,21 +52,48 @@ struct SettingsView: View {
     @ViewBuilder
     private var sidebar: some View {
         List(selection: $navigationState.settingsNavigationIdentifier) {
-            Section {
-                ForEach(SettingsNavigationIdentifier.allCases, id: \.self) { identifier in
-                    sidebarItem(for: identifier)
-                }
-            } header: {
-                Text("Ice")
-                    .font(.system(size: 36, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .padding(.vertical, 5)
-            }
-            .collapsible(false)
+            navigationSection("Menu Bar", identifiers: [.general, .menuBarLayout, .menuBarAppearance])
+            navigationSection("System", identifiers: [.hotkeys, .advanced, .about])
         }
-        .scrollDisabled(true)
+        .safeAreaInset(edge: .top, alignment: .leading) {
+            HStack(spacing: 8) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 36, height: 36)
+                    .accessibilityHidden(true)
+                Text("Ice")
+                    .font(.title2.bold())
+                    .foregroundStyle(.primary)
+                Text(verbatim: "v\(Constants.versionString)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 6)
+            .padding(.leading, 12)
+        }
+        .onAppear(perform: refreshPermissions)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshPermissions()
+        }
         .removeSidebarToggle()
         .navigationSplitViewColumnWidth(sidebarWidth)
+    }
+
+    private func refreshPermissions() {
+        hasAccessibility = checkIsProcessTrusted()
+        hasScreenRecording = ScreenCapture.checkPermissions()
+    }
+
+    private func navigationSection(_ title: LocalizedStringKey, identifiers: [SettingsNavigationIdentifier]) -> some View {
+        Section {
+            ForEach(identifiers, id: \.self) { identifier in
+                sidebarItem(for: identifier)
+                    .tag(identifier)
+            }
+        } header: {
+            Text(title)
+        }
+        .collapsible(false)
     }
 
     @ViewBuilder
@@ -86,13 +117,30 @@ struct SettingsView: View {
     @ViewBuilder
     private func sidebarItem(for identifier: SettingsNavigationIdentifier) -> some View {
         Label {
-            Text(identifier.localized)
-                .font(.system(size: sidebarItemFontSize))
-                .padding(.leading, 2)
+            HStack {
+                Text(identifier.localized)
+                    .font(.system(size: sidebarItemFontSize))
+                    .padding(.leading, 2)
+                Spacer(minLength: 0)
+                if identifier == .menuBarLayout && !hasAccessibility {
+                    statusDot("Accessibility permission is needed to arrange menu bar items.")
+                } else if identifier == .menuBarAppearance && !hasScreenRecording {
+                    statusDot("Screen Recording permission is needed to edit the menu bar’s appearance.")
+                }
+            }
         } icon: {
             icon(for: identifier).view
         }
         .frame(height: sidebarItemHeight)
+    }
+
+    private func statusDot(_ hint: LocalizedStringKey) -> some View {
+        Circle()
+            .fill(.orange.opacity(0.8))
+            .frame(width: 7, height: 7)
+            .padding(3)
+            .help(Text(hint))
+            .accessibilityLabel(Text(hint))
     }
 
     private func icon(for identifier: SettingsNavigationIdentifier) -> IconResource {

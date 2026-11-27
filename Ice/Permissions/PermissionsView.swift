@@ -10,114 +10,60 @@ struct PermissionsView: View {
     @Environment(\.openWindow) private var openWindow
 
     private var continueButtonText: LocalizedStringKey {
-        if case .hasRequiredPermissions = permissionsManager.permissionsState {
-            "Continue in Limited Mode"
-        } else {
-            "Continue"
-        }
+        permissionsManager.permissionsState == .hasRequiredPermissions ? "Continue in Limited Mode" : "Continue"
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            headerView
-                .padding(.vertical)
-
             ScrollView {
-                explanationView
-                permissionsGroupStack
+                VStack(spacing: 12) {
+                    headerView
+                    ForEach(permissionsManager.allPermissions) { permission in
+                        PermissionCard(permission: permission) {
+                            request(permission)
+                        }
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
             }
             .scrollBounceBehavior(.basedOnSize)
-
-            footerView
-                .padding(.vertical)
-        }
-        .padding(.horizontal)
-        .frame(minWidth: 360, idealWidth: 480, minHeight: 360, idealHeight: 620)
-        .readWindow { window in
-            guard let window else {
-                return
+            Divider()
+            ViewThatFits(in: .horizontal) {
+                HStack { footerButtons }
+                VStack { footerButtons }
             }
-            window.styleMask.remove([.closable, .miniaturizable])
-            if let contentView = window.contentView {
-                with(contentView.safeAreaInsets) { insets in
-                    insets.bottom = -insets.bottom
-                    insets.left = -insets.left
-                    insets.right = -insets.right
-                    insets.top = -insets.top
-                    contentView.additionalSafeAreaInsets = insets
-                }
-            }
+            .controlSize(.large)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .frame(minWidth: 380, minHeight: 360)
     }
 
-    @ViewBuilder
     private var headerView: some View {
-        Label {
-            Text("Permissions")
-                .font(.system(size: 36))
-        } icon: {
-            if let nsImage = NSImage(named: NSImage.applicationIconName) {
-                Image(nsImage: nsImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 75, height: 75)
-            }
+        VStack(spacing: 7) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 56, height: 56)
+                .accessibilityHidden(true)
+            Text("Welcome to Ice")
+                .font(.largeTitle.bold())
+            Text("Ice needs permission to manage the menu bar.")
+                .foregroundStyle(.secondary)
+            Label("Absolutely no personal information is collected or stored.", systemImage: "checkmark.shield.fill")
+                .font(.callout)
+                .foregroundStyle(.green)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 5)
+                .background(.green.opacity(0.09), in: Capsule())
         }
+        .multilineTextAlignment(.center)
+        .padding(.bottom, 4)
     }
 
     @ViewBuilder
-    private var explanationView: some View {
-        IceSection {
-            VStack {
-                Text("Ice needs permission to manage the menu bar.")
-                Label {
-                    Text("Absolutely no personal information is collected or stored.")
-                        .foregroundStyle(.secondary)
-                } icon: {
-                    Image(systemName: "checkmark.shield.fill")
-                        .foregroundStyle(.green)
-                }
-            }
-            .padding()
-        }
-        .font(.title3)
-        .padding(.bottom, 10)
-    }
-
-    @ViewBuilder
-    private var permissionsGroupStack: some View {
-        VStack(spacing: 7.5) {
-            ForEach(permissionsManager.allPermissions) { permission in
-                permissionBox(permission)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var footerView: some View {
-        HStack {
-            quitButton
-            if permissionsManager.permissionsState == .hasRequiredPermissions {
-                continueButton.buttonStyle(.bordered)
-            } else {
-                continueButton.buttonStyle(.borderedProminent)
-            }
-        }
-        .controlSize(.large)
-    }
-
-    @ViewBuilder
-    private var quitButton: some View {
-        Button {
-            NSApp.terminate(nil)
-        } label: {
-            Text("Quit")
-                .frame(maxWidth: .infinity)
-        }
-    }
-
-    @ViewBuilder
-    private var continueButton: some View {
+    private var footerButtons: some View {
+        Button("Quit") { NSApp.terminate(nil) }
         Button {
             guard let appState = permissionsManager.appState else {
                 return
@@ -127,70 +73,75 @@ struct PermissionsView: View {
             appState.appDelegate?.openSettingsWindow()
         } label: {
             Text(continueButtonText)
-                .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.borderedProminent)
         .disabled(permissionsManager.permissionsState == .missingPermissions)
     }
 
-    @ViewBuilder
-    private func permissionBox(_ permission: Permission) -> some View {
-        IceSection {
-            VStack(alignment: .leading, spacing: 10) {
+    private func request(_ permission: Permission) {
+        guard let appState = permissionsManager.appState else {
+            return
+        }
+        permission.performRequest()
+        Task {
+            await permission.waitForPermission()
+            appState.activate(withPolicy: .regular)
+            openWindow(id: Constants.permissionsWindowID)
+        }
+    }
+}
+
+private struct PermissionCard: View {
+    @ObservedObject var permission: Permission
+    let request: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var requirement: LocalizedStringKey {
+        permission.isRequired ? "Required" : "Optional"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
                 Text(permission.title)
-                    .font(.title)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Ice needs this to:")
-                        .font(.title3)
-                        .bold()
-
-                    VStack(alignment: .leading) {
-                        ForEach(permission.details, id: \.self) { detail in
-                            HStack {
-                                Text(verbatim: "•").bold()
-                                Text(detail)
-                            }
-                        }
-                    }
-                }
-
-                Button {
-                    guard let appState = permissionsManager.appState else {
-                        return
-                    }
-                    permission.performRequest()
-                    Task {
-                        await permission.waitForPermission()
-                        appState.activate(withPolicy: .regular)
-                        openWindow(id: Constants.permissionsWindowID)
-                    }
-                } label: {
-                    if permission.hasPermission {
-                        Text("Permission Granted")
-                            .foregroundStyle(.green)
-                    } else {
-                        Text("Grant Permission")
-                    }
-                }
-                .allowsHitTesting(!permission.hasPermission)
-
-                if !permission.isRequired {
-                    IceGroupBox {
-                        AnnotationView(
-                            alignment: .center,
-                            font: .callout.bold()
-                        ) {
-                            Label {
-                                Text("Ice can work in a limited mode without this permission.")
-                            } icon: {
-                                Image(systemName: "checkmark.shield")
-                                    .foregroundStyle(.green)
-                            }
-                        }
-                    }
+                    .font(.title3.bold())
+                Spacer()
+                Text(requirement)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.secondary.opacity(0.1), in: Capsule())
+            }
+            ForEach(permission.details, id: \.self) { detail in
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(verbatim: "•")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text(detail)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            if !permission.isRequired {
+                Text("Ice can work in a limited mode without this permission.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if permission.hasPermission {
+                Label("Permission Granted", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
+            } else {
+                Button("Grant Permission", action: request)
+            }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(permission.hasPermission ? Color.green.opacity(0.45) : Color.secondary.opacity(0.2))
+                .allowsHitTesting(false)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: permission.hasPermission)
     }
 }
