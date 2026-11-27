@@ -81,12 +81,32 @@
         }
       }
     },
+    "Accessibility permission is needed to arrange menu bar items." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要辅助功能权限才能排列菜单栏项目。"
+          }
+        }
+      }
+    },
     "Acknowledgements" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "致谢"
+          }
+        }
+      }
+    },
+    "Add Color Stop" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加色标"
           }
         }
       }
@@ -127,6 +147,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "应用语言"
+          }
+        }
+      }
+    },
+    "Appearance" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外观"
           }
         }
       }
@@ -491,6 +521,26 @@
         }
       }
     },
+    "Dark Wallpaper" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深色壁纸"
+          }
+        }
+      }
+    },
+    "Default" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认"
+          }
+        }
+      }
+    },
     "Display images of individual menu bar items." : {
       "localizations" : {
         "zh-Hans" : {
@@ -507,6 +557,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将图标显示为与系统外观相配的单色图像"
+          }
+        }
+      }
+    },
+    "Distribute Color Stops" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "均匀分布色标"
           }
         }
       }
@@ -541,6 +601,26 @@
         }
       }
     },
+    "Drag items between sections or right-click an item to move it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在分区之间拖移项目，或右键点按项目以移动。"
+          }
+        }
+      }
+    },
+    "Drag menu bar items here" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将菜单栏图标拖到此处"
+          }
+        }
+      }
+    },
     "Drag to arrange your menu bar items" : {
       "localizations" : {
         "zh-Hans" : {
@@ -567,16 +647,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "动态"
-          }
-        }
-      }
-    },
-    "ERROR" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "错误"
           }
         }
       }
@@ -671,6 +741,26 @@
         }
       }
     },
+    "File" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件"
+          }
+        }
+      }
+    },
+    "Finder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访达"
+          }
+        }
+      }
+    },
     "Focus" : {
       "localizations" : {
         "zh-Hans" : {
@@ -697,6 +787,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "检查“%@”的位置和大小时超时"
+          }
+        }
+      }
+    },
+    "Frosted Tint" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磨砂色调"
           }
         }
       }
@@ -761,6 +861,16 @@
         }
       }
     },
+    "Grant Screen Recording Permission" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授予屏幕录制权限"
+          }
+        }
+      }
+    },
     "Hidden Section" : {
       "localizations" : {
         "zh-Hans" : {
@@ -797,16 +907,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐藏隐藏分区"
-          }
-        }
-      }
-    },
-    "Hold to Preview" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按住以预览"
           }
         }
       }
@@ -941,12 +1041,12 @@
         }
       }
     },
-    "Ice needs this to:" : {
+    "Ice uses Screen Recording to display the icons you arrange here." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ice 需要此权限来执行以下操作："
+            "value" : "Ice 需要使用屏幕录制权限来显示你在此排列的图标。"
           }
         }
       }
@@ -1007,6 +1107,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”的事件来源无效"
+          }
+        }
+      }
+    },
+    "Keep rarely used items hidden when you show the hidden section." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示隐藏分区时，将不常用的项目保持隐藏。"
           }
         }
       }
@@ -1091,6 +1201,16 @@
         }
       }
     },
+    "Menu Bar" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "菜单栏"
+          }
+        }
+      }
+    },
     "Menu Bar Appearance" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1127,6 +1247,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "菜单栏布局"
+          }
+        }
+      }
+    },
+    "Menu Bar Preview" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "菜单栏预览"
           }
         }
       }
@@ -1211,12 +1341,52 @@
         }
       }
     },
+    "Minimal Border" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "极简边框"
+          }
+        }
+      }
+    },
     "Mouse pointer" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "鼠标指针"
+          }
+        }
+      }
+    },
+    "Move to Always-Hidden Section" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移至始终隐藏分区"
+          }
+        }
+      }
+    },
+    "Move to Hidden Section" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移至隐藏分区"
+          }
+        }
+      }
+    },
+    "Move to Visible Section" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移至可见分区"
           }
         }
       }
@@ -1371,6 +1541,16 @@
         }
       }
     },
+    "Optional" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可选"
+          }
+        }
+      }
+    },
     "Other" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1431,6 +1611,26 @@
         }
       }
     },
+    "Presets" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预设"
+          }
+        }
+      }
+    },
+    "Preview on System Menu Bar" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在系统菜单栏预览"
+          }
+        }
+      }
+    },
     "Quit" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1461,12 +1661,62 @@
         }
       }
     },
+    "Refresh" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新"
+          }
+        }
+      }
+    },
+    "Remove Color Stop" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除色标"
+          }
+        }
+      }
+    },
+    "Replace" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换"
+          }
+        }
+      }
+    },
+    "Replace existing hotkey?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换现有快捷键？"
+          }
+        }
+      }
+    },
     "Report a Bug" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "报告错误"
+          }
+        }
+      }
+    },
+    "Required" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "必需"
           }
         }
       }
@@ -1557,6 +1807,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "屏幕录制"
+          }
+        }
+      }
+    },
+    "Screen Recording permission is needed to edit the menu bar’s appearance." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要屏幕录制权限才能编辑菜单栏外观。"
           }
         }
       }
@@ -1761,6 +2021,16 @@
         }
       }
     },
+    "Simulate Notch" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模拟刘海"
+          }
+        }
+      }
+    },
     "Smart" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1797,6 +2067,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分段"
+          }
+        }
+      }
+    },
+    "Split Pill" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分离药丸"
           }
         }
       }
@@ -1857,6 +2137,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "支持 Ice"
+          }
+        }
+      }
+    },
+    "System" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统"
           }
         }
       }
@@ -1961,6 +2251,46 @@
         }
       }
     },
+    "These items appear when you show the always-hidden section." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些项目会在显示始终隐藏分区时出现。"
+          }
+        }
+      }
+    },
+    "These items appear when you show the hidden section." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些项目会在显示隐藏分区时出现。"
+          }
+        }
+      }
+    },
+    "These items stay visible in the menu bar." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些项目会始终显示在菜单栏中。"
+          }
+        }
+      }
+    },
+    "This hotkey is assigned to “%@”. Replacing it will clear that action’s hotkey." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此快捷键已分配给“%@”。替换后会清除该操作的快捷键。"
+          }
+        }
+      }
+    },
     "This resets both light and dark appearance settings." : {
       "localizations" : {
         "zh-Hans" : {
@@ -1997,16 +2327,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "着色"
-          }
-        }
-      }
-    },
-    "Tip: you can also arrange menu bar items by Command + dragging them in the menu bar" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "提示：你也可以按住 Command 键，在菜单栏中拖移项目来调整其顺序"
           }
         }
       }
@@ -2157,6 +2477,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可见分区"
+          }
+        }
+      }
+    },
+    "Welcome to Ice" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欢迎使用 Ice"
           }
         }
       }
