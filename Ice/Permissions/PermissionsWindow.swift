@@ -15,9 +15,11 @@ struct PermissionsWindow: Scene {
                     guard let window else {
                         return
                     }
+                    window.styleMask.remove([.closable, .miniaturizable])
                     appState.assignPermissionsWindow(window)
                 }
         }
+        .defaultSize(width: 520, height: 640)
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)
         .environmentObject(appState.permissionsManager)
