@@ -16,6 +16,10 @@ struct HotkeysSettingsPane: View {
 
     var body: some View {
         IceForm {
+            Text("Click a shortcut field, then press the keys you want to use.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             IceSection("Menu Bar Sections") {
                 hotkeyRecorder(forSection: .hidden)
                 hotkeyRecorder(forSection: .alwaysHidden)

@@ -10,26 +10,45 @@ struct MenuBarAppearancePreviewCanvas: View {
     let partial: MenuBarAppearancePartialConfiguration
     let inset: CGFloat
     @Binding var darkWallpaper: Bool
+    var isThumbnail = false
     @State private var notch = false
     @State private var leadingWidth: CGFloat = 120
     @State private var trailingWidth: CGFloat = 96
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Menu Bar Preview").font(.headline)
-                Spacer()
-                previewToggle("Dark Wallpaper", symbol: darkWallpaper ? "moon.fill" : "sun.max", isOn: $darkWallpaper)
-                previewToggle("Simulate Notch", symbol: "laptopcomputer", isOn: $notch)
+            if !isThumbnail {
+                HStack {
+                    Text("Menu Bar Preview").font(.headline)
+                    Spacer()
+                    Picker(selection: $darkWallpaper) {
+                        Label("Light Wallpaper", systemImage: "sun.max").tag(false)
+                        Label("Dark Wallpaper", systemImage: "moon.fill").tag(true)
+                    } label: {
+                        Text("Wallpaper")
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .fixedSize()
+                    previewToggle("Simulate Notch", symbol: "laptopcomputer", isOn: $notch)
+                }
+                .padding(10)
             }
-            .padding(10)
             ZStack(alignment: .top) {
                 wallpaper
                 menuBar
-                    .frame(height: notch ? 36 : 26)
+                    .frame(height: isThumbnail ? 21 : notch ? 36 : 26)
                     .accessibilityHidden(true)
             }
-            .frame(height: 100)
+            .frame(height: isThumbnail ? 42 : 70)
+            if !isThumbnail {
+                Text("Changes appear here immediately and apply to the menu bar at the top of your screen.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
         }
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -40,7 +59,6 @@ struct MenuBarAppearancePreviewCanvas: View {
         Toggle(isOn: isOn) {
             Label(title, systemImage: symbol)
         }
-        .labelStyle(.iconOnly)
         .toggleStyle(.button)
         .controlSize(.small)
         .help(title)
@@ -102,19 +120,23 @@ struct MenuBarAppearancePreviewCanvas: View {
             HStack {
                 HStack(spacing: 8) {
                     Image(systemName: "apple.logo")
-                    Text("Finder").bold()
-                    Text("File")
+                    if !isThumbnail {
+                        Text("Finder").bold()
+                        Text("File")
+                    }
                 }
                 .onFrameChange { leadingWidth = $0.width }
                 Spacer()
                 HStack(spacing: 7) {
                     Image(systemName: "wifi")
                     Image(systemName: "battery.75percent")
-                    Text(verbatim: "9:41").monospacedDigit()
+                    if !isThumbnail {
+                        Text(verbatim: "9:41").monospacedDigit()
+                    }
                 }
                 .onFrameChange { trailingWidth = $0.width }
             }
-            .font(.caption)
+            .font(isThumbnail ? .system(size: 8) : .caption)
             .lineLimit(1)
             .foregroundStyle(darkWallpaper ? Color.white : Color.black)
             .padding(.horizontal, 13)

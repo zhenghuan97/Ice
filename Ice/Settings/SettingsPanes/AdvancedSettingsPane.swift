@@ -7,7 +7,6 @@ import SwiftUI
 
 struct AdvancedSettingsPane: View {
     @EnvironmentObject var appState: AppState
-    @State private var maxSliderLabelWidth: CGFloat = 0
 
     private var menuBarManager: MenuBarManager {
         appState.menuBarManager
@@ -23,21 +22,19 @@ struct AdvancedSettingsPane: View {
 
     var body: some View {
         IceForm {
-            IceSection {
+            IceSection("Extra Section") {
+                enableAlwaysHiddenSection
+                canToggleAlwaysHiddenSection
+            }
+            IceSection("Display and Interaction") {
                 hideApplicationMenus
                 showSectionDividers
                 showAllSectionsOnUserDrag
                 showContextMenuOnRightClick
-            }
-            IceSection {
-                enableAlwaysHiddenSection
-                canToggleAlwaysHiddenSection
-            }
-            IceSection {
                 showOnHoverDelaySlider
                 tempShowIntervalSlider
             }
-            IceSection("Permissions") {
+            IceSection("System Permissions") {
                 allPermissions
             }
         }
@@ -64,6 +61,7 @@ struct AdvancedSettingsPane: View {
     @ViewBuilder
     private var enableAlwaysHiddenSection: some View {
         Toggle("Enable always-hidden section", isOn: manager.bindings.enableAlwaysHiddenSection)
+            .annotation("Add a separate section for icons you rarely use.")
     }
 
     @ViewBuilder
@@ -90,13 +88,9 @@ struct AdvancedSettingsPane: View {
             ) {
                 Text(verbatim: formattedToSeconds(manager.showOnHoverDelay))
             }
+            .frame(width: 190, height: 24)
         } label: {
             Text("Show on hover delay")
-                .frame(minHeight: .compactSliderMinHeight)
-                .frame(minWidth: maxSliderLabelWidth, alignment: .leading)
-                .onFrameChange { frame in
-                    maxSliderLabelWidth = max(maxSliderLabelWidth, frame.width)
-                }
         }
         .annotation("The amount of time to wait before showing on hover")
     }
@@ -111,13 +105,9 @@ struct AdvancedSettingsPane: View {
             ) {
                 Text(verbatim: formattedToSeconds(manager.tempShowInterval))
             }
+            .frame(width: 190, height: 24)
         } label: {
             Text("Temporarily shown item delay")
-                .frame(minHeight: .compactSliderMinHeight)
-                .frame(minWidth: maxSliderLabelWidth, alignment: .leading)
-                .onFrameChange { frame in
-                    maxSliderLabelWidth = max(maxSliderLabelWidth, frame.width)
-                }
         }
         .annotation("The amount of time to wait before hiding temporarily shown menu bar items")
     }
@@ -125,11 +115,13 @@ struct AdvancedSettingsPane: View {
     @ViewBuilder
     private var showAllSectionsOnUserDrag: some View {
         Toggle("Show all sections when Command + dragging menu bar items", isOn: manager.bindings.showAllSectionsOnUserDrag)
+            .annotation("Reveal the sections while you reorder icons directly in the menu bar.")
     }
 
     @ViewBuilder
     private var showContextMenuOnRightClick: some View {
         Toggle("Show context menu on right click", isOn: manager.bindings.showContextMenuOnRightClick)
+            .annotation("Right-click an empty part of the menu bar to open Ice’s menu.")
     }
 
     @ViewBuilder

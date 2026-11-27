@@ -36,5 +36,6 @@ struct IceLabeledContent<Label: View, Content: View>: View {
             content
                 .layoutPriority(1)
         }
+        .frame(minHeight: 24)
     }
 }

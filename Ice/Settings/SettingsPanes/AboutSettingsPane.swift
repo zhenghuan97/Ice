@@ -43,42 +43,34 @@ struct AboutSettingsPane: View {
     var body: some View {
         VStack(spacing: 0) {
             mainForm
-            Spacer(minLength: 20)
+            Spacer(minLength: 12)
             bottomBar
         }
-        .padding(30)
+        .padding(24)
     }
 
     @ViewBuilder
     private var mainForm: some View {
-        IceForm(padding: EdgeInsets(top: 5, leading: 30, bottom: 30, trailing: 30), spacing: 0) {
+        IceForm(alignment: .leading, padding: 0) {
             appIconAndCopyrightSection
-                .layoutPriority(1)
-
-            Spacer(minLength: 0)
-                .frame(maxHeight: 20)
-
             updatesSection
-                .layoutPriority(1)
         }
-        .frame(maxHeight: 500)
-        .background(.quinary, in: RoundedRectangle(cornerRadius: 20, style: .circular))
     }
 
     @ViewBuilder
     private var appIconAndCopyrightSection: some View {
-        IceSection(options: .plain) {
+        IceGroupBox {
             HStack(spacing: 10) {
                 if let nsImage = NSImage(named: NSImage.applicationIconName) {
                     Image(nsImage: nsImage)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(width: 128)
+                        .frame(width: 92)
                 }
 
                 VStack(alignment: .leading) {
                     Text("Ice")
-                        .font(.system(size: 40, weight: .medium))
+                        .font(.largeTitle.weight(.semibold))
                         .foregroundStyle(.primary)
 
                     Text("Version \(Constants.versionString)")
@@ -95,14 +87,14 @@ struct AboutSettingsPane: View {
 
     @ViewBuilder
     private var updatesSection: some View {
-        IceSection(options: .hasDividers) {
+        IceSection("App Updates") {
             automaticallyCheckForUpdates
             automaticallyDownloadUpdates
             if updatesManager.canCheckForUpdates {
                 checkForUpdates
             }
         }
-        .frame(maxWidth: 600)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -111,6 +103,7 @@ struct AboutSettingsPane: View {
             "Automatically check for updates",
             isOn: updatesManager.bindings.automaticallyChecksForUpdates
         )
+        .annotation("Check for new versions in the background.")
     }
 
     @ViewBuilder
@@ -119,6 +112,7 @@ struct AboutSettingsPane: View {
             "Automatically download updates",
             isOn: updatesManager.bindings.automaticallyDownloadsUpdates
         )
+        .annotation("Download available updates so they’re ready to install.")
     }
 
     @ViewBuilder

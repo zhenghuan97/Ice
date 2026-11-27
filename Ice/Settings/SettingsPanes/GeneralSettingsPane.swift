@@ -56,7 +56,7 @@ struct GeneralSettingsPane: View {
                 launchAtLogin
                 iceIconOptions
             }
-            IceSection("Ice Bar") {
+            IceSection("Floating Ice Bar") {
                 iceBarOptions
             }
             IceSection("Trigger Behavior") {
@@ -76,6 +76,7 @@ struct GeneralSettingsPane: View {
                     Text("Simplified Chinese").tag("zh-Hans")
                     Text("English").tag("en")
                 }
+                .annotation("Restart Ice to use the selected language.")
                 .onChange(of: language) {
                     if language.isEmpty {
                         UserDefaults.standard.removeObject(forKey: "AppleLanguages")
@@ -106,6 +107,7 @@ struct GeneralSettingsPane: View {
     @ViewBuilder
     private var launchAtLogin: some View {
         LaunchAtLogin.Toggle { Text("Launch at login") }
+            .annotation("Start Ice when you log in to your Mac.")
     }
 
     @ViewBuilder
@@ -120,7 +122,7 @@ struct GeneralSettingsPane: View {
             IceIconPickerView(manager: manager) {
                 isImportingCustomIceIcon = true
             }
-            .annotation("Choose a custom icon to show in the menu bar")
+            .annotation("Click the preview to choose an icon pair for the collapsed and expanded states.")
             .fileImporter(
                 isPresented: $isImportingCustomIceIcon,
                 allowedContentTypes: [.image]
@@ -156,7 +158,12 @@ struct GeneralSettingsPane: View {
     @ViewBuilder
     private var useIceBar: some View {
         Toggle("Use Ice Bar", isOn: manager.bindings.useIceBar)
-            .annotation("Show hidden menu bar items in a separate bar below the menu bar")
+            .annotation("Open hidden icons in a floating row below the menu bar.")
+        if !manager.useIceBar, NSScreen.screens.contains(where: \.hasNotch) {
+            Label("On a notched Mac, Ice Bar keeps crowded icons away from the app menus.", systemImage: "info.circle")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder
@@ -240,7 +247,7 @@ struct GeneralSettingsPane: View {
             }
         }
         .annotation(
-            "Applying this setting will relaunch all apps with menu bar items. Some apps may need to be manually relaunched.",
+            "Reduce spacing to fit more icons. Applying a change restarts apps with menu bar icons.",
             spacing: 2
         )
         .annotation(spacing: 10, font: .callout.bold()) {
@@ -274,7 +281,7 @@ struct GeneralSettingsPane: View {
         .annotation {
             switch manager.rehideStrategy {
             case .smart:
-                Text("Menu bar items are rehidden using a smart algorithm")
+                Text("Close the hidden section when you click outside the menu bar or switch spaces.")
             case .timed:
                 Text("Menu bar items are rehidden after a fixed amount of time")
             case .focusedApp:
@@ -286,6 +293,7 @@ struct GeneralSettingsPane: View {
     @ViewBuilder
     private var autoRehideOptions: some View {
         Toggle("Automatically rehide", isOn: manager.bindings.autoRehide)
+            .annotation("Put hidden icons away again after you finish using them.")
         if manager.autoRehide {
             rehideStrategyPicker
             if case .timed = manager.rehideStrategy {

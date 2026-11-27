@@ -96,9 +96,8 @@ struct MenuBarAppearanceEditor: View {
                 }
             }
             IceSection("Presets") {
-                ViewThatFits(in: .horizontal) {
-                    HStack { presetButtons }
-                    VStack(alignment: .leading) { presetButtons }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                    presetButtons
                 }
             }
             UnlabeledPartialEditor(configuration: partial)
@@ -164,13 +163,50 @@ struct MenuBarAppearanceEditor: View {
 
     private var presetButtons: some View {
         ForEach(MenuBarAppearancePreset.allCases, id: \.self) { preset in
+            let selected = preset.matches(appearanceManager.configuration, partialKey: partialKey)
+            let sample = preset.previewConfiguration
             Button {
                 var configuration = appearanceManager.configuration
                 preset.apply(to: &configuration, partialKey: partialKey)
                 appearanceManager.configuration = configuration
             } label: {
-                Text(preset.title)
+                VStack(alignment: .leading, spacing: 3) {
+                    MenuBarAppearancePreviewCanvas(
+                        configuration: sample,
+                        partial: sample.staticConfiguration,
+                        inset: 0,
+                        darkWallpaper: .constant(darkWallpaper),
+                        isThumbnail: true
+                    )
+                    Text(preset.title)
+                        .font(.subheadline.weight(.semibold))
+                    Text(preset.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(7)
+                .background(Color.accentColor.opacity(selected ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 9))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9)
+                        .strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.22), lineWidth: selected ? 2 : 1)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if selected {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 15, height: 15)
+                            .background(Color.accentColor, in: Circle())
+                            .padding(4)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 9))
             }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
         }
     }
 
@@ -211,8 +247,6 @@ private struct UnlabeledPartialEditor: View {
         IceSection {
             tintPicker
             shadowToggle
-        }
-        IceSection {
             borderToggle
             borderColor
             borderWidth
@@ -223,11 +257,13 @@ private struct UnlabeledPartialEditor: View {
     private var tintPicker: some View {
         IceLabeledContent("Tint") {
             HStack {
-                IcePicker("Tint", selection: $configuration.tintKind) {
+                Picker("Tint", selection: $configuration.tintKind) {
                     ForEach(MenuBarTintKind.allCases) { tintKind in
                         Text(tintKind.localized).tag(tintKind)
                     }
                 }
+                .pickerStyle(.menu)
+                .controlSize(.small)
                 .labelsHidden()
 
                 switch configuration.tintKind {
@@ -250,16 +286,19 @@ private struct UnlabeledPartialEditor: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         }
+        .annotation("Lay a solid color or gradient over the menu bar.")
     }
 
     @ViewBuilder
     private var shadowToggle: some View {
         Toggle("Shadow", isOn: $configuration.hasShadow)
+            .annotation("Add a soft shadow along the bottom edge.")
     }
 
     @ViewBuilder
     private var borderToggle: some View {
         Toggle("Border", isOn: $configuration.hasBorder)
+            .annotation("Trace the menu bar with a thin line.")
     }
 
     @ViewBuilder

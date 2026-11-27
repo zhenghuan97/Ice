@@ -79,7 +79,7 @@ struct MenuBarLayoutSettingsPane: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Drag to arrange your menu bar items")
                         .font(.title2)
-                    Text("Drag items between sections or right-click an item to move it.")
+                    Text("Drag icons to reorder them or right-click to move them to another section. A lock marks a fixed system item.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -91,7 +91,7 @@ struct MenuBarLayoutSettingsPane: View {
                         } else {
                             Image(systemName: "arrow.clockwise")
                         }
-                        Text("Refresh")
+                        Text(isRefreshing ? "Refreshing…" : "Refresh")
                     }
                 }
                 .disabled(isRefreshing)
@@ -185,9 +185,9 @@ struct MenuBarLayoutSettingsPane: View {
 
         private var detail: LocalizedStringKey {
             switch section.name {
-            case .visible: "These items stay visible in the menu bar."
-            case .hidden: "These items appear when you show the hidden section."
-            case .alwaysHidden: "These items appear when you show the always-hidden section."
+            case .visible: "These icons stay at the top of your screen."
+            case .hidden: "These icons stay tucked away until you open the hidden section."
+            case .alwaysHidden: "For icons you rarely use. Option-click the Ice icon to reveal them when enabled."
             }
         }
 

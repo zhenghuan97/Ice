@@ -28,15 +28,14 @@ struct MenuBarShapePicker: View {
                 }
             }
         }
+        .annotation("Round the whole menu bar or split it into two capsules.")
     }
 
     @ViewBuilder
     private var exampleView: some View {
         switch appearanceManager.configuration.shapeKind {
         case .none:
-            Text("No shape kind selected")
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .center)
+            EmptyView()
         case .full:
             MenuBarFullShapeExampleView(info: appearanceManager.bindings.configuration.fullShapeInfo)
                 .equatable()

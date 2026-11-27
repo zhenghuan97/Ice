@@ -41,6 +41,16 @@
         }
       }
     },
+    "A thin outline" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "极细边框"
+          }
+        }
+      }
+    },
     "About" : {
       "localizations" : {
         "zh-Hans" : {
@@ -111,6 +121,26 @@
         }
       }
     },
+    "Add a separate section for icons you rarely use." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加一个独立分区，收纳很少使用的图标。"
+          }
+        }
+      }
+    },
+    "Add a soft shadow along the bottom edge." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在菜单栏底部加一层柔和的阴影。"
+          }
+        }
+      }
+    },
     "Add Color Stop" : {
       "localizations" : {
         "zh-Hans" : {
@@ -171,6 +201,16 @@
         }
       }
     },
+    "App Updates" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用更新"
+          }
+        }
+      }
+    },
     "Apply" : {
       "localizations" : {
         "zh-Hans" : {
@@ -186,7 +226,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "根据当前系统外观应用不同的设置"
+            "value" : "为系统浅色和深色模式分别设置菜单栏外观。"
           }
         }
       }
@@ -217,16 +257,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "应用当前间距"
-          }
-        }
-      }
-    },
-    "Applying this setting will relaunch all apps with menu bar items. Some apps may need to be manually relaunched." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "应用此设置将重新启动所有含菜单栏项目的 App。部分 App 可能需要手动重新启动。"
           }
         }
       }
@@ -351,12 +381,32 @@
         }
       }
     },
+    "Changes appear here immediately and apply to the menu bar at the top of your screen." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "调整会立即显示在这里，并自动应用到屏幕顶部的菜单栏。"
+          }
+        }
+      }
+    },
     "Check Again" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新检测"
+          }
+        }
+      }
+    },
+    "Check for new versions in the background." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在后台检查是否有新版。"
           }
         }
       }
@@ -401,16 +451,6 @@
         }
       }
     },
-    "Choose a custom icon to show in the menu bar" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择要在菜单栏中显示的自定图标"
-          }
-        }
-      }
-    },
     "Choose image…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -431,12 +471,22 @@
         }
       }
     },
+    "Click a shortcut field, then press the keys you want to use." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点击右侧的快捷键输入框，再按下你想使用的按键组合。"
+          }
+        }
+      }
+    },
     "Click inside an empty area of the menu bar to show hidden menu bar items" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按菜单栏空白处以显示隐藏的菜单栏项目"
+            "value" : "点击菜单栏空白处，展开或收起隐藏图标。"
           }
         }
       }
@@ -461,12 +511,32 @@
         }
       }
     },
+    "Click the preview to choose an icon pair for the collapsed and expanded states." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点击预览，选择一组收起和展开图标。"
+          }
+        }
+      }
+    },
     "Clock" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "时钟"
+          }
+        }
+      }
+    },
+    "Close the hidden section when you click outside the menu bar or switch spaces." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点击菜单栏外的区域或切换桌面时收起。"
           }
         }
       }
@@ -581,6 +651,16 @@
         }
       }
     },
+    "Display and Interaction" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示与交互细节"
+          }
+        }
+      }
+    },
     "Display images of individual menu bar items." : {
       "localizations" : {
         "zh-Hans" : {
@@ -641,12 +721,22 @@
         }
       }
     },
-    "Drag items between sections or right-click an item to move it." : {
+    "Download available updates so they’re ready to install." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在分区之间拖移项目，或右键点按项目以移动。"
+            "value" : "自动下载可用更新，方便之后安装。"
+          }
+        }
+      }
+    },
+    "Drag icons to reorder them or right-click to move them to another section. A lock marks a fixed system item." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖动图标调整顺序，右键即可移到另一个分区。带锁的是系统固定图标。"
           }
         }
       }
@@ -761,6 +851,16 @@
         }
       }
     },
+    "Extra Section" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扩展分区"
+          }
+        }
+      }
+    },
     "Failed to create event for \"%@\"" : {
       "localizations" : {
         "zh-Hans" : {
@@ -801,6 +901,16 @@
         }
       }
     },
+    "Floating Ice Bar" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "悬浮第二栏（Ice Bar）"
+          }
+        }
+      }
+    },
     "Focus" : {
       "localizations" : {
         "zh-Hans" : {
@@ -817,6 +927,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "当前 App"
+          }
+        }
+      }
+    },
+    "For icons you rarely use. Option-click the Ice icon to reveal them when enabled." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收纳很少用的图标。允许显示时，按住 Option 点击 Ice 图标即可展开。"
           }
         }
       }
@@ -976,7 +1096,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将指针移到菜单栏空白处以显示隐藏的菜单栏项目"
+            "value" : "把指针停在菜单栏空白处，稍等片刻即可展开。"
           }
         }
       }
@@ -987,16 +1107,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ice"
-          }
-        }
-      }
-    },
-    "Ice Bar" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ice Bar"
           }
         }
       }
@@ -1241,6 +1351,16 @@
         }
       }
     },
+    "Lay a solid color or gradient over the menu bar." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为菜单栏叠加纯色或渐变。"
+          }
+        }
+      }
+    },
     "Leading End Cap" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1257,6 +1377,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "浅色外观"
+          }
+        }
+      }
+    },
+    "Light Wallpaper" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浅色壁纸"
           }
         }
       }
@@ -1406,17 +1536,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "经过固定时间后重新隐藏菜单栏项目"
-          }
-        }
-      }
-    },
-    "Menu bar items are rehidden using a smart algorithm" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "智能判断何时重新隐藏菜单栏项目"
+            "value" : "指针离开菜单栏后开始计时，到时自动收起。"
           }
         }
       }
@@ -1426,7 +1546,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "切换到其他 App 时重新隐藏菜单栏项目"
+            "value" : "切换到另一个应用时自动收起。"
           }
         }
       }
@@ -1501,6 +1621,16 @@
         }
       }
     },
+    "Native style" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统原样"
+          }
+        }
+      }
+    },
     "Never" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1527,16 +1657,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有匹配的项目"
-          }
-        }
-      }
-    },
-    "No shape kind selected" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未选择形状"
           }
         }
       }
@@ -1587,6 +1707,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "好"
+          }
+        }
+      }
+    },
+    "On a notched Mac, Ice Bar keeps crowded icons away from the app menus." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刘海屏建议开启，让隐藏图标显示在独立空间，不挤占左侧应用菜单。"
+          }
+        }
+      }
+    },
+    "Open hidden icons in a floating row below the menu bar." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开隐藏图标时，在菜单栏下方弹出一条独立的悬浮栏。"
           }
         }
       }
@@ -1731,6 +1871,16 @@
         }
       }
     },
+    "Put hidden icons away again after you finish using them." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用完菜单栏后，自动收起刚展开的隐藏图标。"
+          }
+        }
+      }
+    },
     "Quit" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1761,12 +1911,32 @@
         }
       }
     },
+    "Reduce spacing to fit more icons. Applying a change restarts apps with menu bar icons." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缩小间距可放下更多图标。点击应用后，Ice 会重启带菜单栏图标的应用。"
+          }
+        }
+      }
+    },
     "Refresh" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "刷新"
+          }
+        }
+      }
+    },
+    "Refreshing…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在刷新…"
           }
         }
       }
@@ -1871,6 +2041,16 @@
         }
       }
     },
+    "Restart Ice to use the selected language." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择语言后，重启 Ice 即可生效。"
+          }
+        }
+      }
+    },
     "Restart Later" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1881,12 +2061,42 @@
         }
       }
     },
+    "Reveal the sections while you reorder icons directly in the menu bar." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接在菜单栏拖动图标时，临时展开各个分区。"
+          }
+        }
+      }
+    },
+    "Right-click an empty part of the menu bar to open Ice’s menu." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "右键点击菜单栏空白处，打开 Ice 的操作菜单。"
+          }
+        }
+      }
+    },
     "Round Cap" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "圆形"
+          }
+        }
+      }
+    },
+    "Round the whole menu bar or split it into two capsules." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将整条菜单栏改为圆角，或在左右两侧各显示一个胶囊。"
           }
         }
       }
@@ -1936,7 +2146,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在菜单栏上滚动或轻扫以显示或隐藏菜单栏项目"
+            "value" : "在菜单栏空白处滚动或滑动，展开或收起隐藏图标。"
           }
         }
       }
@@ -2016,7 +2226,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按住 Command 键拖移菜单栏项目时显示所有分区"
+            "value" : "按住 ⌘ 拖动时显示全部分区"
           }
         }
       }
@@ -2027,16 +2237,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "右键点按时显示快捷菜单"
-          }
-        }
-      }
-    },
-    "Show hidden menu bar items in a separate bar below the menu bar" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在菜单栏下方的独立栏中显示隐藏的菜单栏项目"
           }
         }
       }
@@ -2056,7 +2256,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按时显示"
+            "value" : "点击空白处展开"
           }
         }
       }
@@ -2066,7 +2266,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "悬停时显示"
+            "value" : "悬停在空白处展开"
           }
         }
       }
@@ -2076,7 +2276,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "悬停显示延迟"
+            "value" : "悬停多久才展开"
           }
         }
       }
@@ -2086,7 +2286,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "滚动时显示"
+            "value" : "滚动菜单栏时展开"
           }
         }
       }
@@ -2136,7 +2336,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "模拟刘海"
+            "value" : "刘海屏"
           }
         }
       }
@@ -2147,6 +2347,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "智能"
+          }
+        }
+      }
+    },
+    "Soft translucent color" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "柔雾着色"
           }
         }
       }
@@ -2221,6 +2431,16 @@
         }
       }
     },
+    "Start Ice when you log in to your Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录 Mac 后自动启动 Ice。"
+          }
+        }
+      }
+    },
     "Startup & Icon" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2246,7 +2466,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "策略"
+            "value" : "收起方式"
           }
         }
       }
@@ -2291,6 +2511,16 @@
         }
       }
     },
+    "System Permissions" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统权限"
+          }
+        }
+      }
+    },
     "Task timed out before completion" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2306,7 +2536,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "临时显示时长"
+            "value" : "临时图标显示多久"
           }
         }
       }
@@ -2356,7 +2586,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "临时显示菜单栏项目后，等待多久再将其隐藏"
+            "value" : "从搜索或悬浮第二栏打开图标后，等多久再收起。"
           }
         }
       }
@@ -2366,7 +2596,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "指针悬停后，等待多久再显示菜单栏项目"
+            "value" : "指针停在菜单栏空白处达到这段时间后，才展开隐藏图标。"
           }
         }
       }
@@ -2381,32 +2611,22 @@
         }
       }
     },
-    "These items appear when you show the always-hidden section." : {
+    "These icons stay at the top of your screen." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这些项目会在显示始终隐藏分区时出现。"
+            "value" : "始终显示在屏幕顶部的菜单栏。"
           }
         }
       }
     },
-    "These items appear when you show the hidden section." : {
+    "These icons stay tucked away until you open the hidden section." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这些项目会在显示隐藏分区时出现。"
-          }
-        }
-      }
-    },
-    "These items stay visible in the menu bar." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这些项目会始终显示在菜单栏中。"
+            "value" : "平时收起。点击 Ice 图标或使用已开启的触发方式即可展开。"
           }
         }
       }
@@ -2496,7 +2716,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示或隐藏始终隐藏分区"
+            "value" : "展开或收起始终隐藏分区"
           }
         }
       }
@@ -2506,7 +2726,17 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示或隐藏隐藏分区"
+            "value" : "展开或收起隐藏分区"
+          }
+        }
+      }
+    },
+    "Trace the menu bar with a thin line." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沿菜单栏边缘画一条细线。"
           }
         }
       }
@@ -2527,6 +2757,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "触发方式"
+          }
+        }
+      }
+    },
+    "Two separate capsules" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "左右分离"
           }
         }
       }
@@ -2576,7 +2816,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用 Ice Bar"
+            "value" : "使用悬浮第二栏"
           }
         }
       }
@@ -2627,6 +2867,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可见分区"
+          }
+        }
+      }
+    },
+    "Wallpaper" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壁纸"
           }
         }
       }

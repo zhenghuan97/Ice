@@ -20,6 +20,30 @@ enum MenuBarAppearancePreset: CaseIterable {
         }
     }
 
+    var summary: LocalizedStringKey {
+        switch self {
+        case .standard: "Native style"
+        case .splitPill: "Two separate capsules"
+        case .minimalBorder: "A thin outline"
+        case .frostedTint: "Soft translucent color"
+        }
+    }
+
+    var previewConfiguration: MenuBarAppearanceConfigurationV2 {
+        var configuration = MenuBarAppearanceConfigurationV2.defaultConfiguration
+        apply(to: &configuration, partialKey: \.staticConfiguration)
+        return configuration
+    }
+
+    func matches(
+        _ configuration: MenuBarAppearanceConfigurationV2,
+        partialKey: WritableKeyPath<MenuBarAppearanceConfigurationV2, MenuBarAppearancePartialConfiguration>
+    ) -> Bool {
+        var expected = configuration
+        apply(to: &expected, partialKey: partialKey)
+        return expected == configuration
+    }
+
     func apply(
         to configuration: inout MenuBarAppearanceConfigurationV2,
         partialKey: WritableKeyPath<MenuBarAppearanceConfigurationV2, MenuBarAppearancePartialConfiguration>

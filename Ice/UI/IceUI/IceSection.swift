@@ -122,11 +122,11 @@ struct IceSection<Header: View, Content: View, Footer: View>: View {
         if hasDividers {
             _VariadicView.Tree(IceSectionLayout(spacing: spacing)) {
                 content
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             content
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

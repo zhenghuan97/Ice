@@ -32,6 +32,8 @@ extension View {
                                 .blendMode(.softLight)
                         )
                 }
+            } else if #available(macOS 26.0, *) {
+                Color(red: 0.38, green: 0.49, blue: 0.60)
             } else {
                 Color.defaultLayoutBar
             }
