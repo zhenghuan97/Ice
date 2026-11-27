@@ -83,6 +83,13 @@ private final class MenuBarAppearanceEditorPopover: NSPopover {
     private weak var appState: AppState?
 
     private(set) lazy var mouseDownMonitor = GlobalEventMonitor(mask: .leftMouseDown) { [weak self] _ in
+        if
+            NSColorPanel.sharedColorPanelExists,
+            NSColorPanel.shared.isVisible,
+            NSColorPanel.shared.frame.contains(NSEvent.mouseLocation)
+        {
+            return
+        }
         self?.performClose(self)
     }
 

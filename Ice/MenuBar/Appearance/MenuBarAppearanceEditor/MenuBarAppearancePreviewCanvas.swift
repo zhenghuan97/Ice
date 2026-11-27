@@ -1,0 +1,169 @@
+//
+//  MenuBarAppearancePreviewCanvas.swift
+//  Ice
+//
+
+import SwiftUI
+
+struct MenuBarAppearancePreviewCanvas: View {
+    let configuration: MenuBarAppearanceConfigurationV2
+    let partial: MenuBarAppearancePartialConfiguration
+    let inset: CGFloat
+    @Binding var darkWallpaper: Bool
+    @State private var notch = false
+    @State private var leadingWidth: CGFloat = 120
+    @State private var trailingWidth: CGFloat = 96
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Menu Bar Preview").font(.headline)
+                Spacer()
+                previewToggle("Dark Wallpaper", symbol: darkWallpaper ? "moon.fill" : "sun.max", isOn: $darkWallpaper)
+                previewToggle("Simulate Notch", symbol: "laptopcomputer", isOn: $notch)
+            }
+            .padding(10)
+            ZStack(alignment: .top) {
+                wallpaper
+                menuBar
+                    .frame(height: notch ? 36 : 26)
+                    .accessibilityHidden(true)
+            }
+            .frame(height: 100)
+        }
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary) }
+    }
+
+    private func previewToggle(_ title: LocalizedStringKey, symbol: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Label(title, systemImage: symbol)
+        }
+        .labelStyle(.iconOnly)
+        .toggleStyle(.button)
+        .controlSize(.small)
+        .help(title)
+    }
+
+    private var wallpaper: some View {
+        ZStack {
+            LinearGradient(
+                colors: darkWallpaper ? [Color.indigo, Color.black] : [Color.mint, Color.cyan.opacity(0.5)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            Canvas { context, size in
+                for layer in 0..<3 {
+                    let w = size.width
+                    let h = size.height
+                    let y = h * (0.42 + CGFloat(layer) * 0.21)
+                    var ridge = Path()
+                    ridge.move(to: CGPoint(x: 0, y: y))
+                    ridge.addCurve(
+                        to: CGPoint(x: w, y: y - h * 0.2),
+                        control1: CGPoint(x: w * 0.32, y: y + h * 0.85),
+                        control2: CGPoint(x: w * 0.6, y: y - h * 0.7)
+                    )
+                    ridge.addLine(to: CGPoint(x: w, y: h))
+                    ridge.addLine(to: CGPoint(x: 0, y: h))
+                    ridge.closeSubpath()
+                    context.fill(ridge, with: .color((darkWallpaper ? Color.indigo : Color.teal).opacity(0.35)))
+                }
+            }
+        }
+    }
+
+    private var menuBar: some View {
+        ZStack(alignment: .top) {
+            GeometryReader { geometry in
+                let path = barPath(in: CGRect(origin: .zero, size: geometry.size))
+                path.fill(darkWallpaper ? Color.black.opacity(0.38) : Color.white.opacity(0.42))
+                    .shadow(color: partial.hasShadow ? .black.opacity(0.5) : .clear, radius: 5, y: 2)
+                Group {
+                    switch partial.tintKind {
+                    case .none: Color.clear
+                    case .solid: Color(cgColor: partial.tintColor).opacity(0.2)
+                    case .gradient: partial.tintGradient.withAlphaComponent(0.2)
+                    }
+                }
+                .clipShape(path)
+                if partial.hasBorder {
+                    let color = Color(cgColor: partial.borderColor)
+                    if configuration.shapeKind == .none {
+                        Rectangle().fill(color)
+                            .frame(height: partial.borderWidth)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    } else {
+                        path.stroke(color, lineWidth: partial.borderWidth * 2).clipShape(path)
+                    }
+                }
+            }
+            HStack {
+                HStack(spacing: 8) {
+                    Image(systemName: "apple.logo")
+                    Text("Finder").bold()
+                    Text("File")
+                }
+                .onFrameChange { leadingWidth = $0.width }
+                Spacer()
+                HStack(spacing: 7) {
+                    Image(systemName: "wifi")
+                    Image(systemName: "battery.75percent")
+                    Text(verbatim: "9:41").monospacedDigit()
+                }
+                .onFrameChange { trailingWidth = $0.width }
+            }
+            .font(.caption)
+            .lineLimit(1)
+            .foregroundStyle(darkWallpaper ? Color.white : Color.black)
+            .padding(.horizontal, 13)
+            .frame(maxHeight: .infinity)
+            if notch {
+                UnevenRoundedRectangle(bottomLeadingRadius: 6, bottomTrailingRadius: 6)
+                    .fill(.black)
+                    .frame(width: 56, height: 18)
+            }
+        }
+    }
+
+    private func barPath(in rect: CGRect) -> Path {
+        let margin = notch ? (configuration.isInset ? inset : 0) : 1
+        func segment(_ bounds: CGRect, info: MenuBarFullShapeInfo) -> Path {
+            let leading = info.leadingEndCap == .round
+            let trailing = info.trailingEndCap == .round
+            var bounds = bounds.insetBy(dx: 0, dy: margin)
+            if leading && (!notch || bounds.minX == rect.minX) {
+                bounds.origin.x += margin
+                bounds.size.width -= margin
+            }
+            if trailing && (!notch || bounds.maxX == rect.maxX) {
+                bounds.size.width -= margin
+            }
+            let radius = bounds.height / 2
+            return UnevenRoundedRectangle(
+                topLeadingRadius: leading ? radius : 0,
+                bottomLeadingRadius: leading ? radius : 0,
+                bottomTrailingRadius: trailing ? radius : 0,
+                topTrailingRadius: trailing ? radius : 0,
+                style: .circular
+            ).path(in: bounds)
+        }
+        switch configuration.shapeKind {
+        case .none:
+            return Path(rect)
+        case .full:
+            return segment(rect, info: configuration.fullShapeInfo)
+        case .split:
+            let split = configuration.splitShapeInfo
+            let left = rect.divided(atDistance: leadingWidth + 26, from: .minXEdge).slice
+            let right = rect.divided(atDistance: trailingWidth + 26, from: .maxXEdge).slice
+            if left.intersects(right) {
+                return segment(rect, info: MenuBarFullShapeInfo(leadingEndCap: split.leading.leadingEndCap, trailingEndCap: split.trailing.trailingEndCap))
+            }
+            var path = segment(left, info: split.leading)
+            path.addPath(segment(right, info: split.trailing))
+            return path
+        }
+    }
+}
