@@ -247,7 +247,8 @@ final class MenuBarItemImageCache: ObservableObject {
 
         let task = Task {
             defer { axUpdate = nil }
-            let items = appState.itemManager.itemCache.allItems.filter { !$0.hasRealWindowID }
+            let provider = AXMenuBarItemProvider.shared
+            let capturedFrames = provider.imageCaptureFrames()
             let scale = screen.backingScaleFactor
             let capture = if ScreenCapture.cachedCheckPermissions() {
                 await ScreenCapture.captureMenuBarAgentImage(for: displayID)
@@ -256,7 +257,7 @@ final class MenuBarItemImageCache: ObservableObject {
             }
 
             let currentItems = appState.itemManager.itemCache.allItems.filter { !$0.hasRealWindowID }
-            let capturedItems = Dictionary(items.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
+            let currentFrames = provider.imageCaptureFrames()
             let activeKeys = Set(currentItems.map(\.info))
             var updated = images.filter { activeKeys.contains($0.key) }
             axImageScales = axImageScales.filter { activeKeys.contains($0.key) }
@@ -266,10 +267,9 @@ final class MenuBarItemImageCache: ObservableObject {
                 if
                     let capture,
                     let frame = item.axFrame,
-                    let capturedItem = capturedItems[item.windowID],
                     !item.isOverflowed,
-                    !capturedItem.isOverflowed,
-                    frame == capturedItem.axFrame,
+                    frame == capturedFrames[item.windowID],
+                    frame == currentFrames[item.windowID],
                     let image = capture.crop(to: frame),
                     !image.isTransparent()
                 {

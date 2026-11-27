@@ -676,7 +676,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将图标显示为与系统外观相配的单色图像"
+            "value" : "以单色显示图标，并随系统外观调整。"
           }
         }
       }
@@ -826,7 +826,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "启用 Ice Bar"
+            "value" : "切换悬浮第二栏（Ice Bar）"
           }
         }
       }
@@ -926,7 +926,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前 App"
+            "value" : "当前应用"
           }
         }
       }
@@ -1046,7 +1046,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示菜单栏项目时隐藏 App 菜单"
+            "value" : "展开隐藏图标时隐藏应用菜单"
           }
         }
       }
@@ -1146,7 +1146,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "菜单栏设为自动隐藏时，Ice 无法排列菜单栏项目"
+            "value" : "菜单栏设为自动隐藏时，Ice 无法排列菜单栏项目。"
           }
         }
       }
@@ -1156,7 +1156,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "菜单栏设为自动隐藏时，Ice 无法显示菜单栏项目"
+            "value" : "菜单栏设为自动隐藏时，Ice 无法显示菜单栏项目。"
           }
         }
       }
@@ -1166,7 +1166,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "菜单栏设为自动隐藏时，Ice 无法编辑其外观"
+            "value" : "菜单栏设为自动隐藏时，Ice 无法编辑其外观。"
           }
         }
       }
@@ -1256,7 +1256,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在分区之间插入分区分隔符（%@）"
+            "value" : "在分区之间插入分区分隔符（%@）。"
           }
         }
       }
@@ -1266,7 +1266,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在分区之间插入分区分隔符"
+            "value" : "在分区之间插入分区分隔符。"
           }
         }
       }
@@ -1276,7 +1276,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”的 App 状态无效"
+            "value" : "“%@”的应用状态无效"
           }
         }
       }
@@ -1426,7 +1426,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要时隐藏左侧的 App 菜单，为菜单栏腾出更多空间"
+            "value" : "需要时隐藏左侧的应用菜单，为菜单栏腾出更多空间。"
           }
         }
       }
@@ -2546,7 +2546,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ice Bar 在 Ice 图标下方居中显示"
+            "value" : "悬浮第二栏在 Ice 图标下方居中显示。"
           }
         }
       }
@@ -2556,7 +2556,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ice Bar 在鼠标指针下方居中显示"
+            "value" : "悬浮第二栏在鼠标指针下方居中显示。"
           }
         }
       }
@@ -2566,7 +2566,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ice Bar 需要屏幕录制权限。"
+            "value" : "悬浮第二栏需要屏幕录制权限。"
           }
         }
       }
@@ -2576,7 +2576,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ice Bar 的位置随使用情境变化"
+            "value" : "悬浮第二栏会根据打开方式自动选择位置。"
           }
         }
       }
@@ -2606,7 +2606,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "以下 App 未能退出，因此未重新启动：\n%@"
+            "value" : "以下应用未能退出，因此未重新启动：\n%@"
           }
         }
       }
@@ -2706,7 +2706,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示或隐藏 App 菜单"
+            "value" : "显示或隐藏应用菜单"
           }
         }
       }
@@ -2836,7 +2836,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在带有摄像头凹口的屏幕上使用内缩形状"
+            "value" : "在刘海屏上使用内缩形状"
           }
         }
       }

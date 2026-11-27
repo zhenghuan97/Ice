@@ -82,6 +82,7 @@ struct AboutSettingsPane: View {
                         .foregroundStyle(.tertiary)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

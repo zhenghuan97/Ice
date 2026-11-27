@@ -73,6 +73,28 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         latest.withLock { $0.overflowButtons }
     }
 
+    /// These frames identify items whose pixels are not shared with overflow controls or their neighbors.
+    func imageCaptureFrames() -> [CGWindowID: CGRect] {
+        let snapshot = latest.withLock { $0 }
+        let buttons = snapshot.overflowButtons.map { $0.insetBy(dx: -2, dy: -2) }
+        let visible = snapshot.items.filter { !$0.isOverflowed && !$0.frame.isEmpty }
+        var frames = [CGWindowID: CGRect]()
+        for item in visible {
+            let frame = item.frame
+            if buttons.contains(where: { $0.intersects(frame) }) {
+                continue
+            }
+            let isObscured = visible.contains { neighbor in
+                neighbor.windowID != item.windowID && neighbor.frame.minX >= frame.minX &&
+                    neighbor.frame.intersects(frame)
+            }
+            if !isObscured {
+                frames[item.windowID] = frame
+            }
+        }
+        return frames
+    }
+
     @MainActor
     func refresh(force: Bool, controls: [AXMenuBarItemSnapshot]) async -> [MenuBarItem] {
         let candidates = NSWorkspace.shared.runningApplications.compactMap { app -> Application? in

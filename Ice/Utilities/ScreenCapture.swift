@@ -19,12 +19,12 @@ enum ScreenCapture {
             guard !intersection.isEmpty else {
                 return nil
             }
-            let pixels = CGRect(
-                x: (intersection.minX - windowFrame.minX) * scale,
-                y: (intersection.minY - windowFrame.minY) * scale,
-                width: intersection.width * scale,
-                height: intersection.height * scale
-            ).integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            let minX = floor((intersection.minX - windowFrame.minX) * scale)
+            let minY = floor((intersection.minY - windowFrame.minY) * scale)
+            let maxX = ceil((intersection.maxX - windowFrame.minX) * scale)
+            let maxY = ceil((intersection.maxY - windowFrame.minY) * scale)
+            let pixels = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+                .intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
             guard !pixels.isEmpty else {
                 return nil
             }
