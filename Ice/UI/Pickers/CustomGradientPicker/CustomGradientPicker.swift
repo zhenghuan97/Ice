@@ -41,6 +41,17 @@ struct CustomGradientPicker: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            stopBar
+            Text("Click the bar to add a stop · Double-click a stop to distribute · Press Delete to remove")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: 200, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var stopBar: some View {
         gradientView
             .clipShape(borderShape)
             .overlay {

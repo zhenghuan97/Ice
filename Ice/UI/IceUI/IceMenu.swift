@@ -58,7 +58,7 @@ struct IceMenu<Title: View, Label: View, Content: View>: View {
             .menuStyle(.button)
             .buttonStyle(.bordered)
             .labelsHidden()
-            .fixedSize()
+            .controlSize(.small)
         } label: {
             label
         }

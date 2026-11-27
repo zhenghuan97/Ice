@@ -36,7 +36,7 @@ struct AboutSettingsPane: View {
         if let date = updatesManager.lastUpdateCheckDate {
             date.formatted(date: .abbreviated, time: .standard)
         } else {
-            "Never"
+            String(localized: "Never")
         }
     }
 
@@ -61,7 +61,6 @@ struct AboutSettingsPane: View {
             updatesSection
                 .layoutPriority(1)
         }
-        .scrollDisabled(true)
         .frame(maxHeight: 500)
         .background(.quinary, in: RoundedRectangle(cornerRadius: 20, style: .circular))
     }
@@ -74,12 +73,12 @@ struct AboutSettingsPane: View {
                     Image(nsImage: nsImage)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(width: 225)
+                        .frame(width: 128)
                 }
 
                 VStack(alignment: .leading) {
                     Text("Ice")
-                        .font(.system(size: 72, weight: .medium))
+                        .font(.system(size: 40, weight: .medium))
                         .foregroundStyle(.primary)
 
                     Text("Version \(Constants.versionString)")
@@ -155,31 +154,8 @@ struct AboutSettingsPane: View {
             }
         }
         .padding(8)
-        .buttonStyle(BottomBarButtonStyle())
+        .buttonStyle(HoverPillButtonStyle())
         .background(.quinary, in: Capsule(style: .circular))
         .frame(height: 40)
-    }
-}
-
-private struct BottomBarButtonStyle: ButtonStyle {
-    @State private var isHovering = false
-
-    private var borderShape: some InsettableShape {
-        Capsule(style: .circular)
-    }
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background {
-                borderShape
-                    .fill(configuration.isPressed ? .tertiary : .quaternary)
-                    .opacity(isHovering ? 1 : 0)
-            }
-            .contentShape([.focusEffect, .interaction], borderShape)
-            .onHover { hovering in
-                isHovering = hovering
-            }
     }
 }

@@ -121,6 +121,10 @@ struct CustomColorPicker: NSViewRepresentable {
             CGSize(width: 33, height: 18)
         case .mini:
             CGSize(width: 29, height: 16)
+        #if compiler(>=6.2)
+        case .extraLarge:
+            nsView.intrinsicContentSize
+        #endif
         @unknown default:
             nsView.intrinsicContentSize
         }

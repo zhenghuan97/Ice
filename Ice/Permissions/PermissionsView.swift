@@ -17,27 +17,22 @@ struct PermissionsView: View {
         }
     }
 
-    private var continueButtonForegroundStyle: some ShapeStyle {
-        if case .hasRequiredPermissions = permissionsManager.permissionsState {
-            AnyShapeStyle(.yellow)
-        } else {
-            AnyShapeStyle(.primary)
-        }
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             headerView
                 .padding(.vertical)
 
-            explanationView
-            permissionsGroupStack
+            ScrollView {
+                explanationView
+                permissionsGroupStack
+            }
+            .scrollBounceBehavior(.basedOnSize)
 
             footerView
                 .padding(.vertical)
         }
         .padding(.horizontal)
-        .fixedSize()
+        .frame(minWidth: 360, idealWidth: 480, minHeight: 360, idealHeight: 620)
         .readWindow { window in
             guard let window else {
                 return
@@ -75,9 +70,13 @@ struct PermissionsView: View {
         IceSection {
             VStack {
                 Text("Ice needs permission to manage the menu bar.")
-                Text("Absolutely no personal information is collected or stored.")
-                    .bold()
-                    .foregroundStyle(.red)
+                Label {
+                    Text("Absolutely no personal information is collected or stored.")
+                        .foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "checkmark.shield.fill")
+                        .foregroundStyle(.green)
+                }
             }
             .padding()
         }
@@ -98,7 +97,11 @@ struct PermissionsView: View {
     private var footerView: some View {
         HStack {
             quitButton
-            continueButton
+            if permissionsManager.permissionsState == .hasRequiredPermissions {
+                continueButton.buttonStyle(.bordered)
+            } else {
+                continueButton.buttonStyle(.borderedProminent)
+            }
         }
         .controlSize(.large)
     }
@@ -125,7 +128,6 @@ struct PermissionsView: View {
         } label: {
             Text(continueButtonText)
                 .frame(maxWidth: .infinity)
-                .foregroundStyle(continueButtonForegroundStyle)
         }
         .disabled(permissionsManager.permissionsState == .missingPermissions)
     }
@@ -133,12 +135,11 @@ struct PermissionsView: View {
     @ViewBuilder
     private func permissionBox(_ permission: Permission) -> some View {
         IceSection {
-            VStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
                 Text(permission.title)
                     .font(.title)
-                    .underline()
 
-                VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("Ice needs this to:")
                         .font(.title3)
                         .bold()
@@ -146,7 +147,7 @@ struct PermissionsView: View {
                     VStack(alignment: .leading) {
                         ForEach(permission.details, id: \.self) { detail in
                             HStack {
-                                Text("•").bold()
+                                Text(verbatim: "•").bold()
                                 Text(detail)
                             }
                         }
@@ -189,8 +190,7 @@ struct PermissionsView: View {
                     }
                 }
             }
-            .padding(10)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

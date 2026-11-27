@@ -45,7 +45,7 @@ struct IcePicker<Label: View, SelectionValue: Hashable, Content: View>: View {
             .pickerStyle(.menu)
             .buttonStyle(.bordered)
             .labelsHidden()
-            .fixedSize()
+            .controlSize(.small)
         } label: {
             label
         }

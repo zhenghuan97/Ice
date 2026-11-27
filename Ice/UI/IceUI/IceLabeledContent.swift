@@ -29,13 +29,12 @@ struct IceLabeledContent<Label: View, Content: View>: View {
     }
 
     var body: some View {
-        LabeledContent {
-            content
-                .layoutPriority(1)
-        } label: {
+        HStack(alignment: .center, spacing: 12) {
             label
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .layoutPriority(0)
+                .fixedSize(horizontal: false, vertical: true)
+            content
+                .layoutPriority(1)
         }
     }
 }
