@@ -11,6 +11,19 @@ final class MenuBarItemImageCache: ObservableObject {
     /// The cached item images.
     @Published private(set) var images = [MenuBarItemInfo: CGImage]()
 
+    /// Pixel scales for AX images, including historical captures from a different display.
+    @MainActor private var axImageScales = [MenuBarItemInfo: CGFloat]()
+    @MainActor private var realAXImages = Set<MenuBarItemInfo>()
+    @MainActor private var axUpdate: Task<Void, Never>?
+
+    @MainActor
+    func imageScale(for item: MenuBarItem) -> CGFloat? {
+        if !item.hasRealWindowID, let scale = axImageScales[item.info] {
+            return scale
+        }
+        return screen?.backingScaleFactor
+    }
+
     /// The screen of the cached item images.
     private(set) var screen: NSScreen?
 
@@ -63,12 +76,36 @@ final class MenuBarItemImageCache: ObservableObject {
                     return
                 }
                 Task.detached {
-                    if ScreenCapture.cachedCheckPermissions() {
+                    if #available(macOS 26.0, *) {
+                        await self.updateCache()
+                    } else if ScreenCapture.cachedCheckPermissions() {
                         await self.updateCache()
                     }
                 }
             }
             .store(in: &c)
+            if #available(macOS 26.0, *) {
+                appState.itemManager.$itemCache
+                    .dropFirst()
+                    .removeDuplicates()
+                    .debounce(for: 0.25, scheduler: DispatchQueue.main)
+                    .sink { [weak self, weak appState] cache in
+                        guard
+                            let self,
+                            let appState,
+                            cache.allItems.contains(where: {
+                                !$0.hasRealWindowID && !$0.isOverflowed && !self.realAXImages.contains($0.info)
+                            }),
+                            ScreenCapture.cachedCheckPermissions()
+                        else {
+                            return
+                        }
+                        Task {
+                            await self.updateAXImages(appState: appState)
+                        }
+                    }
+                    .store(in: &c)
+            }
         }
 
         cancellables = c
@@ -99,7 +136,7 @@ final class MenuBarItemImageCache: ObservableObject {
 
     /// Captures the images of the current menu bar items and returns a dictionary containing
     /// the images, keyed by the current menu bar item infos.
-    func createImages(for section: MenuBarSection.Name, screen: NSScreen) async -> [MenuBarItemInfo: CGImage] {
+    private func createImages(for section: MenuBarSection.Name, screen: NSScreen) async -> [MenuBarItemInfo: CGImage] {
         guard let appState else {
             return [:]
         }
@@ -193,13 +230,118 @@ final class MenuBarItemImageCache: ObservableObject {
         return images
     }
 
+    @available(macOS 26.0, *)
+    @MainActor
+    private func updateAXImages(on requestedScreen: NSScreen? = nil, appState: AppState) async {
+        let panelScreen = appState.navigationState.isIceBarPresented ? appState.menuBarManager.iceBarPanel.screen : nil
+        guard let screen = requestedScreen ?? panelScreen ?? NSScreen.main else {
+            return
+        }
+        let displayID = screen.displayID
+        while let axUpdate {
+            await axUpdate.value
+            if self.screen?.displayID == displayID {
+                return
+            }
+        }
+
+        let task = Task {
+            defer { axUpdate = nil }
+            let items = appState.itemManager.itemCache.allItems.filter { !$0.hasRealWindowID }
+            let scale = screen.backingScaleFactor
+            let capture = if ScreenCapture.cachedCheckPermissions() {
+                await ScreenCapture.captureMenuBarAgentImage(for: displayID)
+            } else {
+                nil as ScreenCapture.WindowCapture?
+            }
+
+            let currentItems = appState.itemManager.itemCache.allItems.filter { !$0.hasRealWindowID }
+            let capturedItems = Dictionary(items.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
+            let activeKeys = Set(currentItems.map(\.info))
+            var updated = images.filter { activeKeys.contains($0.key) }
+            axImageScales = axImageScales.filter { activeKeys.contains($0.key) }
+            realAXImages.formIntersection(activeKeys)
+
+            for item in currentItems {
+                if
+                    let capture,
+                    let frame = item.axFrame,
+                    let capturedItem = capturedItems[item.windowID],
+                    !item.isOverflowed,
+                    !capturedItem.isOverflowed,
+                    frame == capturedItem.axFrame,
+                    let image = capture.crop(to: frame),
+                    !image.isTransparent()
+                {
+                    updated[item.info] = image
+                    axImageScales[item.info] = capture.scale
+                    realAXImages.insert(item.info)
+                } else if
+                    !realAXImages.contains(item.info),
+                    updated[item.info] == nil || axImageScales[item.info] != scale,
+                    let image = applicationIcon(for: item, scale: scale)
+                {
+                    updated[item.info] = image
+                    axImageScales[item.info] = scale
+                }
+            }
+
+            self.screen = screen
+            menuBarHeight = capture?.windowFrame.height ?? screen.getMenuBarHeight() ?? NSStatusBar.system.thickness
+            images = updated
+        }
+        axUpdate = task
+        await task.value
+    }
+
+    @MainActor
+    private func applicationIcon(for item: MenuBarItem, scale: CGFloat) -> CGImage? {
+        let icon = item.owningApplication?.icon ??
+            NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: item.displayName)
+        let side = Int((20 * scale).rounded())
+        guard
+            let icon,
+            icon.size.width > 0,
+            icon.size.height > 0,
+            let context = CGContext(
+                data: nil,
+                width: side,
+                height: side,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else {
+            return nil
+        }
+
+        let ratio = CGFloat(side) / max(icon.size.width, icon.size.height)
+        let width = icon.size.width * ratio
+        let height = icon.size.height * ratio
+        let rect = CGRect(x: (CGFloat(side) - width) / 2, y: (CGFloat(side) - height) / 2, width: width, height: height)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        icon.draw(in: rect)
+        NSGraphicsContext.restoreGraphicsState()
+        return context.makeImage()
+    }
+
     /// Updates the cache for the given sections, without checking whether caching is necessary.
-    func updateCacheWithoutChecks(sections: [MenuBarSection.Name]) async {
+    func updateCacheWithoutChecks(sections: [MenuBarSection.Name], on requestedScreen: NSScreen? = nil) async {
         guard
             let appState,
             let screen = NSScreen.main
         else {
             return
+        }
+
+        if #available(macOS 26.0, *) {
+            let hasAXItems = await appState.itemManager.itemCache.allItems.contains { !$0.hasRealWindowID }
+            if hasAXItems {
+                await updateAXImages(on: requestedScreen, appState: appState)
+                return
+            }
         }
 
         var newImages = [MenuBarItemInfo: CGImage]()
@@ -225,7 +367,7 @@ final class MenuBarItemImageCache: ObservableObject {
     }
 
     /// Updates the cache for the given sections, if necessary.
-    func updateCache(sections: [MenuBarSection.Name]) async {
+    func updateCache(sections: [MenuBarSection.Name], on requestedScreen: NSScreen? = nil) async {
         guard let appState else {
             return
         }
@@ -258,11 +400,11 @@ final class MenuBarItemImageCache: ObservableObject {
             return
         }
 
-        await updateCacheWithoutChecks(sections: sections)
+        await updateCacheWithoutChecks(sections: sections, on: requestedScreen)
     }
 
     /// Updates the cache for all sections, if necessary.
-    func updateCache() async {
+    func updateCache(on requestedScreen: NSScreen? = nil) async {
         guard let appState else {
             return
         }
@@ -281,7 +423,7 @@ final class MenuBarItemImageCache: ObservableObject {
             sectionsNeedingDisplay.append(section)
         }
 
-        await updateCache(sections: sectionsNeedingDisplay)
+        await updateCache(sections: sectionsNeedingDisplay, on: requestedScreen)
     }
 }
 

@@ -418,13 +418,13 @@ private struct MenuBarSearchItemView: View {
     private var image: NSImage? {
         guard
             let image = imageCache.images[item.info]?.trimmingTransparentPixels(around: [.minXEdge, .maxXEdge]),
-            let screen = imageCache.screen
+            let scale = imageCache.imageScale(for: item)
         else {
             return nil
         }
         let size = CGSize(
-            width: CGFloat(image.width) / screen.backingScaleFactor,
-            height: CGFloat(image.height) / screen.backingScaleFactor
+            width: CGFloat(image.width) / scale,
+            height: CGFloat(image.height) / scale
         )
         return NSImage(cgImage: image, size: size)
     }

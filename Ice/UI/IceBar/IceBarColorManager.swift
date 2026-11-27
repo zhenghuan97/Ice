@@ -12,6 +12,8 @@ final class IceBarColorManager: ObservableObject {
     private weak var iceBarPanel: IceBarPanel?
 
     private var windowImage: CGImage?
+    private var wallpaperDisplayID: CGDirectDisplayID?
+    private var wallpaperRequest: Task<Void, Never>?
 
     private var cancellables = Set<AnyCancellable>()
 
@@ -30,11 +32,11 @@ final class IceBarColorManager: ObservableObject {
                     guard
                         let self,
                         let screen,
-                        screen == .main
+                        supportsColorSampling(on: screen)
                     else {
                         return
                     }
-                    updateWindowImage(for: screen)
+                    refreshWindowImage(for: screen)
                 }
                 .store(in: &c)
 
@@ -48,7 +50,7 @@ final class IceBarColorManager: ObservableObject {
                     let self,
                     let screen = iceBarPanel.screen,
                     isVisible,
-                    screen == .main
+                    supportsColorSampling(on: screen)
                 else {
                     return
                 }
@@ -76,11 +78,11 @@ final class IceBarColorManager: ObservableObject {
                     let self,
                     let iceBarPanel,
                     let screen = iceBarPanel.screen,
-                    screen == .main
+                    supportsColorSampling(on: screen)
                 else {
                     return
                 }
-                updateWindowImage(for: screen)
+                refreshWindowImage(for: screen)
                 if iceBarPanel.isVisible {
                     updateColorInfo(with: iceBarPanel.frame, screen: screen)
                 }
@@ -89,6 +91,56 @@ final class IceBarColorManager: ObservableObject {
         }
 
         cancellables = c
+    }
+
+    private func supportsColorSampling(on screen: NSScreen) -> Bool {
+        if #available(macOS 26.0, *) {
+            return true
+        }
+        return screen == .main
+    }
+
+    private func refreshWindowImage(for screen: NSScreen) {
+        if #available(macOS 26.0, *) {
+            guard iceBarPanel?.isVisible == true else {
+                return
+            }
+            Task { @MainActor [weak self] in
+                guard let self else {
+                    return
+                }
+                await updateWallpaperImage(for: screen)
+                if let panel = iceBarPanel, panel.isVisible, panel.screen?.displayID == screen.displayID {
+                    updateColorInfo(with: panel.frame, screen: screen)
+                }
+            }
+        } else {
+            updateWindowImage(for: screen)
+        }
+    }
+
+    @available(macOS 26.0, *)
+    @MainActor
+    private func updateWallpaperImage(for screen: NSScreen) async {
+        let displayID = screen.displayID
+        if wallpaperDisplayID == displayID, let wallpaperRequest {
+            await wallpaperRequest.value
+            return
+        }
+        wallpaperRequest?.cancel()
+        if wallpaperDisplayID != displayID {
+            windowImage = nil
+            wallpaperDisplayID = displayID
+        }
+        let task = Task { [weak self] in
+            let capture = await ScreenCapture.captureWallpaperStrip(for: displayID)
+            if !Task.isCancelled {
+                self?.windowImage = capture?.image
+                self?.wallpaperRequest = nil
+            }
+        }
+        wallpaperRequest = task
+        await task.value
     }
 
     private func updateWindowImage(for screen: NSScreen) {
@@ -104,7 +156,10 @@ final class IceBarColorManager: ObservableObject {
     }
 
     private func updateColorInfo(with frame: CGRect, screen: NSScreen) {
-        guard let windowImage else {
+        guard
+            let windowImage,
+            wallpaperDisplayID == nil || wallpaperDisplayID == screen.displayID
+        else {
             colorInfo = nil
             return
         }
@@ -112,9 +167,17 @@ final class IceBarColorManager: ObservableObject {
         let imageBounds = CGRect(x: 0, y: 0, width: windowImage.width, height: windowImage.height)
         let insetScreenFrame = screen.frame.insetBy(dx: frame.width / 2, dy: 0)
         let percentage = ((frame.midX - insetScreenFrame.minX) / insetScreenFrame.width).clamped(to: 0...1)
-        let cropRect = CGRect(x: imageBounds.width * percentage, y: 0, width: 0, height: 1)
-            .insetBy(dx: -50, dy: 0)
-            .intersection(imageBounds)
+        let cropRect: CGRect
+        if #available(macOS 26.0, *) {
+            let scale = imageBounds.width / screen.frame.width
+            let x = (frame.midX - screen.frame.minX) * scale
+            cropRect = CGRect(x: x - 50 * scale, y: 0, width: 100 * scale, height: max(1, scale))
+                .integral.intersection(imageBounds)
+        } else {
+            cropRect = CGRect(x: imageBounds.width * percentage, y: 0, width: 0, height: 1)
+                .insetBy(dx: -50, dy: 0)
+                .intersection(imageBounds)
+        }
 
         guard
             let croppedImage = windowImage.cropping(to: cropRect),
@@ -124,11 +187,22 @@ final class IceBarColorManager: ObservableObject {
             return
         }
 
-        colorInfo = MenuBarAverageColorInfo(color: averageColor, source: .menuBarWindow)
+        let source: MenuBarAverageColorInfo.Source
+        if #available(macOS 26.0, *) {
+            source = .desktopWallpaper
+        } else {
+            source = .menuBarWindow
+        }
+        colorInfo = MenuBarAverageColorInfo(color: averageColor, source: source)
     }
 
-    func updateAllProperties(with frame: CGRect, screen: NSScreen) {
-        updateWindowImage(for: screen)
+    @MainActor
+    func updateAllProperties(with frame: CGRect, screen: NSScreen) async {
+        if #available(macOS 26.0, *) {
+            await updateWallpaperImage(for: screen)
+        } else {
+            updateWindowImage(for: screen)
+        }
         updateColorInfo(with: frame, screen: screen)
     }
 }

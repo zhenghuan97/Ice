@@ -164,7 +164,7 @@ final class IceBarPanel: NSPanel {
         await appState.itemManager.cacheItemsIfNeeded()
 
         if ScreenCapture.cachedCheckPermissions() {
-            await appState.imageCache.updateCache()
+            await appState.imageCache.updateCache(on: screen)
         }
 
         guard request == presentationID else { return }
@@ -179,7 +179,8 @@ final class IceBarPanel: NSPanel {
         //
         // Color manager handles frame changes automatically, but does so on the main queue, so we
         // need to update manually once before showing the panel to prevent the color from flashing.
-        colorManager.updateAllProperties(with: frame, screen: screen)
+        await colorManager.updateAllProperties(with: frame, screen: screen)
+        guard request == presentationID else { return }
 
         if !isVisible { alphaValue = 0 }
         orderFrontRegardless()
@@ -416,13 +417,13 @@ private struct IceBarItemView: View {
     private var image: NSImage? {
         guard
             let image = imageCache.images[item.info],
-            let screen = imageCache.screen
+            let scale = imageCache.imageScale(for: item)
         else {
             return nil
         }
         let size = CGSize(
-            width: CGFloat(image.width) / screen.backingScaleFactor,
-            height: CGFloat(image.height) / screen.backingScaleFactor
+            width: CGFloat(image.width) / scale,
+            height: CGFloat(image.height) / scale
         )
         return NSImage(cgImage: image, size: size)
     }

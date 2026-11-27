@@ -34,8 +34,8 @@ final class LayoutBarItemView: NSView {
     /// The image displayed inside the view.
     private var image: NSImage? {
         didSet {
-            if !item.hasRealWindowID {
-                setFrameSize(CGSize(width: max(24, item.frame.width), height: max(22, item.frame.height)))
+            if let image, !item.hasRealWindowID {
+                setFrameSize(CGSize(width: max(24, image.size.width), height: max(22, image.size.height)))
             } else if
                 let image,
                 let screen = appState?.imageCache.screen
@@ -76,7 +76,9 @@ final class LayoutBarItemView: NSView {
         // set the frame to the full item frame size; the image will be centered when displayed
         super.init(frame: CGRect(origin: .zero, size: item.frame.size))
         if !item.hasRealWindowID {
-            image = item.owningApplication?.icon ?? NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: item.displayName)
+            let icon = item.owningApplication?.icon ??
+                NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: item.displayName)
+            image = icon?.resized(to: CGSize(width: 20, height: 20))
             setAccessibilityElement(true)
             setAccessibilityLabel(item.displayName)
         }
@@ -105,7 +107,8 @@ final class LayoutBarItemView: NSView {
                     else {
                         return
                     }
-                    image = NSImage(cgImage: cgImage, size: CGSize(width: cgImage.width, height: cgImage.height))
+                    let scale = item.hasRealWindowID ? 1 : appState.imageCache.imageScale(for: item) ?? 1
+                    image = NSImage(cgImage: cgImage, size: CGSize(width: CGFloat(cgImage.width) / scale, height: CGFloat(cgImage.height) / scale))
                 }
                 .store(in: &c)
         }
@@ -133,7 +136,10 @@ final class LayoutBarItemView: NSView {
             let imageBounds = if item.hasRealWindowID {
                 bounds
             } else {
-                CGRect(x: bounds.midX - 10, y: bounds.midY - 10, width: 20, height: 20)
+                bounds.insetBy(
+                    dx: (bounds.width - (image?.size.width ?? 0)) / 2,
+                    dy: (bounds.height - (image?.size.height ?? 0)) / 2
+                )
             }
             image?.draw(
                 in: imageBounds,

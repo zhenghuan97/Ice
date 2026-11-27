@@ -26,6 +26,8 @@ final class MenuBarManager: ObservableObject {
     private weak var appState: AppState?
 
     /// Storage for internal observers.
+    private var wallpaperColorTask: Task<Void, Never>?
+
     private var cancellables = Set<AnyCancellable>()
 
     /// A Boolean value that indicates whether the application menus are hidden.
@@ -233,6 +235,11 @@ final class MenuBarManager: ObservableObject {
             return
         }
 
+        if #available(macOS 26.0, *) {
+            updateWallpaperAverageColor(for: screen.displayID)
+            return
+        }
+
         let image: CGImage?
         let source: MenuBarAverageColorInfo.Source
 
@@ -270,6 +277,33 @@ final class MenuBarManager: ObservableObject {
 
         if averageColorInfo != info {
             averageColorInfo = info
+        }
+    }
+
+    @available(macOS 26.0, *)
+    private func updateWallpaperAverageColor(for displayID: CGDirectDisplayID) {
+        wallpaperColorTask?.cancel()
+        wallpaperColorTask = Task { [weak self] in
+            let capture = await ScreenCapture.captureWallpaperStrip(for: displayID)
+            guard let self, !Task.isCancelled, appState?.settingsWindow?.screen?.displayID == displayID else {
+                return
+            }
+            if let capture {
+                var sample = capture.windowFrame
+                sample.origin.x = sample.maxX - sample.width / 4
+                sample.size.width /= 4
+                sample.size.height = 1
+                if let color = capture.crop(to: sample)?.averageColor(makeOpaque: true) {
+                    let info = MenuBarAverageColorInfo(color: color, source: .desktopWallpaper)
+                    if info != averageColorInfo {
+                        averageColorInfo = info
+                    }
+                    return
+                }
+            }
+            if averageColorInfo != nil {
+                averageColorInfo = nil
+            }
         }
     }
 
