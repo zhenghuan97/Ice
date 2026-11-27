@@ -6,7 +6,7 @@
 import Cocoa
 
 final class LayoutBarScrollView: NSScrollView {
-    private let paddingView: LayoutBarPaddingView
+    let paddingView: LayoutBarPaddingView
 
     /// The amount of space between each arranged view.
     var spacing: CGFloat {

@@ -11,8 +11,12 @@ struct LayoutBar: View {
         let section: MenuBarSection
         let spacing: CGFloat
 
+        @Binding var isTargeted: Bool
+
         func makeNSView(context: Context) -> LayoutBarScrollView {
-            LayoutBarScrollView(appState: appState, section: section, spacing: spacing)
+            let view = LayoutBarScrollView(appState: appState, section: section, spacing: spacing)
+            view.paddingView.onTargetChange = { isTargeted = $0 }
+            return view
         }
 
         func updateNSView(_ nsView: LayoutBarScrollView, context: Context) {
@@ -23,7 +27,10 @@ struct LayoutBar: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var imageCache: MenuBarItemImageCache
 
+    @State private var isTargeted = false
+
     let section: MenuBarSection
+    let isEmpty: Bool
     let spacing: CGFloat
 
     private var menuBarManager: MenuBarManager {
@@ -34,7 +41,8 @@ struct LayoutBar: View {
         RoundedRectangle(cornerRadius: 9, style: .circular)
     }
 
-    init(section: MenuBarSection, spacing: CGFloat = 0) {
+    init(section: MenuBarSection, isEmpty: Bool, spacing: CGFloat = 0) {
+        self.isEmpty = isEmpty
         self.section = section
         self.spacing = spacing
     }
@@ -46,18 +54,33 @@ struct LayoutBar: View {
             .layoutBarStyle(appState: appState, averageColorInfo: menuBarManager.averageColorInfo)
             .clipShape(backgroundShape)
             .overlay {
-                backgroundShape
-                    .stroke(.quaternary)
+                ZStack {
+                    let accent = Color(nsColor: .controlAccentColor)
+                    backgroundShape.fill(accent.opacity(isTargeted ? 0.16 : 0))
+                    backgroundShape.strokeBorder(
+                        isTargeted ? accent : Color.secondary.opacity(0.45),
+                        style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: isEmpty && !isTargeted ? [4, 4] : [])
+                    )
+                    if isEmpty && !isTargeted {
+                        Text("Drag menu bar items here")
+                            .font(.callout)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(.regularMaterial, in: Capsule())
+                    }
+                }
+                .allowsHitTesting(false)
+                .animation(.easeOut(duration: 0.15), value: isTargeted)
             }
     }
 
     @ViewBuilder
     private var conditionalBody: some View {
-        if imageCache.cacheFailed(for: section.name) {
+        if !isEmpty && imageCache.cacheFailed(for: section.name) {
             Text("Unable to display menu bar items")
                 .foregroundStyle(menuBarManager.averageColorInfo?.color.brightness ?? 0 > 0.67 ? .black : .white)
         } else {
-            Representable(appState: appState, section: section, spacing: spacing)
+            Representable(appState: appState, section: section, spacing: spacing, isTargeted: $isTargeted)
         }
     }
 }

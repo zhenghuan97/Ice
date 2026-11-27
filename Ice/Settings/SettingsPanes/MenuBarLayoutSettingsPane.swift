@@ -8,9 +8,16 @@ import SwiftUI
 struct MenuBarLayoutSettingsPane: View {
     @EnvironmentObject var appState: AppState
 
+    @State private var isRefreshing = false
+
+    @State private var hasScreenRecordingPermission = ScreenCapture.cachedCheckPermissions()
+
     var body: some View {
-        if !ScreenCapture.cachedCheckPermissions() {
+        if !hasScreenRecordingPermission {
             missingScreenRecordingPermission
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    hasScreenRecordingPermission = ScreenCapture.cachedCheckPermissions(reset: true)
+                }
         } else if appState.menuBarManager.isMenuBarHiddenBySystemUserDefaults {
             cannotArrange
         } else {
@@ -23,28 +30,57 @@ struct MenuBarLayoutSettingsPane: View {
 
     @ViewBuilder
     private var header: some View {
-        Text("Drag to arrange your menu bar items")
-            .font(.title2)
-
-        IceGroupBox {
-            AnnotationView(
-                alignment: .center,
-                font: .callout.bold()
-            ) {
-                Label {
-                    Text("Tip: you can also arrange menu bar items by Command + dragging them in the menu bar")
-                } icon: {
-                    Image(systemName: "lightbulb")
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Drag to arrange your menu bar items")
+                    .font(.title2)
+                Text("Drag items between sections or right-click an item to move it.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                isRefreshing = true
+                Task {
+                    defer { isRefreshing = false }
+                    await appState.itemManager.cacheItemsIfNeeded()
+                    await appState.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases)
+                    try? await Task.sleep(for: .milliseconds(350))
+                }
+            } label: {
+                HStack {
+                    if isRefreshing {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    Text("Refresh")
                 }
             }
+            .disabled(isRefreshing)
         }
     }
 
-    @ViewBuilder
     private var layoutBars: some View {
-        VStack(spacing: 25) {
-            ForEach(MenuBarSection.Name.allCases, id: \.self) { section in
-                layoutBar(for: section)
+        ForEach(MenuBarSection.Name.allCases, id: \.self) { name in
+            if name == .alwaysHidden && !appState.settingsManager.advancedSettingsManager.enableAlwaysHiddenSection {
+                IceGroupBox {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(name.localizedDisplayString).font(.headline)
+                            Text("Keep rarely used items hidden when you show the hidden section.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Enable always-hidden section") {
+                            appState.settingsManager.advancedSettingsManager.enableAlwaysHiddenSection = true
+                        }
+                    }
+                }
+            } else if let section = appState.menuBarManager.section(withName: name), section.isEnabled {
+                SectionCard(section: section, manager: appState.itemManager)
+                    .environmentObject(appState.imageCache)
             }
         }
     }
@@ -58,32 +94,54 @@ struct MenuBarLayoutSettingsPane: View {
 
     @ViewBuilder
     private var missingScreenRecordingPermission: some View {
-        VStack {
-            Text("Menu bar layout requires screen recording permissions")
-                .font(.title2)
-
-            Button {
-                appState.navigationState.settingsNavigationIdentifier = .advanced
-            } label: {
-                Text("Go to Advanced Settings")
+        IceGroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Menu bar layout requires screen recording permissions", systemImage: "rectangle.dashed.badge.record")
+                    .font(.headline)
+                Text("Ice uses Screen Recording to display the icons you arrange here.")
+                    .foregroundStyle(.secondary)
+                Button("Grant Screen Recording Permission") {
+                    appState.permissionsManager.screenRecordingPermission.performRequest()
+                }
+                .buttonStyle(.borderedProminent)
+                Button("Go to Advanced Settings") {
+                    appState.navigationState.settingsNavigationIdentifier = .advanced
+                }
+                .buttonStyle(.link)
             }
-            .buttonStyle(.link)
         }
+        .padding()
     }
 
-    @ViewBuilder
-    private func layoutBar(for section: MenuBarSection.Name) -> some View {
-        if
-            let section = appState.menuBarManager.section(withName: section),
-            section.isEnabled
-        {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(section.name.localizedDisplayString)
-                    .font(.system(size: 14))
-                    .padding(.leading, 2)
+    private struct SectionCard: View {
+        let section: MenuBarSection
+        @ObservedObject var manager: MenuBarItemManager
 
-                LayoutBar(section: section)
-                    .environmentObject(appState.imageCache)
+        private var detail: LocalizedStringKey {
+            switch section.name {
+            case .visible: "These items stay visible in the menu bar."
+            case .hidden: "These items appear when you show the hidden section."
+            case .alwaysHidden: "These items appear when you show the always-hidden section."
+            }
+        }
+
+        var body: some View {
+            let count = manager.itemCache.managedItems(for: section.name).count
+            IceGroupBox {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(section.name.localizedDisplayString).font(.headline)
+                        Text(verbatim: count.formatted())
+                            .font(.caption.monospacedDigit())
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(.quaternary, in: Capsule())
+                    }
+                    Text(detail)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    LayoutBar(section: section, isEmpty: count == 0)
+                }
             }
         }
     }
