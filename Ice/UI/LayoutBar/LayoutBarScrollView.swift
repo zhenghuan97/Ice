@@ -7,6 +7,7 @@ import Cocoa
 
 final class LayoutBarScrollView: NSScrollView {
     let paddingView: LayoutBarPaddingView
+    private var forwardsVerticalGesture: Bool?
 
     /// The amount of space between each arranged view.
     var spacing: CGFloat {
@@ -68,12 +69,57 @@ final class LayoutBarScrollView: NSScrollView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func scrollWheel(with event: NSEvent) {
-        if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
+    private var outerScrollView: NSScrollView? {
+        var view = superview
+        while let current = view {
+            if let scrollView = current as? NSScrollView {
+                return scrollView
+            }
+            view = current.superview
+        }
+        return nil
+    }
+
+    private var canScrollHorizontally: Bool {
+        guard let documentView else {
+            return false
+        }
+        return documentView.frame.width > contentView.bounds.width + 1
+    }
+
+    private func forwardScrollWheel(_ event: NSEvent) {
+        if let outerScrollView {
+            outerScrollView.scrollWheel(with: event)
+        } else {
             nextResponder?.scrollWheel(with: event)
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let isDiscrete = event.phase.isEmpty && event.momentumPhase.isEmpty
+        if isDiscrete || event.phase == .began {
+            forwardsVerticalGesture = nil
+        }
+        defer {
+            if event.momentumPhase == .ended || event.momentumPhase == .cancelled {
+                forwardsVerticalGesture = nil
+            }
+        }
+
+        if !canScrollHorizontally {
+            forwardScrollWheel(event)
             return
         }
-        super.scrollWheel(with: event)
+
+        let vertical = forwardsVerticalGesture ?? (abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX))
+        if !isDiscrete, event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 {
+            forwardsVerticalGesture = vertical
+        }
+        if vertical {
+            forwardScrollWheel(event)
+        } else {
+            super.scrollWheel(with: event)
+        }
     }
 }
 

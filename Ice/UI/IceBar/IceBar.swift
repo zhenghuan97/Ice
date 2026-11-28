@@ -14,12 +14,17 @@ final class IceBarPanel: NSPanel {
     private(set) var currentSection: MenuBarSection.Name?
 
     private lazy var colorManager = IceBarColorManager(iceBarPanel: self)
+    private lazy var tooltipPanel = IceBarTooltipPanel()
 
     var currentColorInfo: MenuBarAverageColorInfo? {
         colorManager.colorInfo
     }
 
     private var presentationID = UUID()
+    private var presentationScreen: NSScreen?
+    private var horizontalAnchor: CGFloat?
+    private var topInset: CGFloat = 0
+    private var presentationLocation: IceBarLocation = .dynamic
 
     private var refreshTask: Task<Void, Never>?
 
@@ -35,8 +40,8 @@ final class IceBarPanel: NSPanel {
         self.appState = appState
         self.title = "Ice Bar"
         self.titlebarAppearsTransparent = true
-        self.isMovableByWindowBackground = true
-        self.allowsToolTipsWhenApplicationIsInactive = true
+        self.isMovableByWindowBackground = false
+        self.allowsToolTipsWhenApplicationIsInactive = false
         self.isFloatingPanel = true
         self.animationBehavior = .none
         self.backgroundColor = .clear
@@ -94,7 +99,7 @@ final class IceBarPanel: NSPanel {
             .sink { [weak self] _ in
                 guard
                     let self,
-                    let screen
+                    let screen = presentationScreen
                 else {
                     return
                 }
@@ -106,54 +111,15 @@ final class IceBarPanel: NSPanel {
     }
 
     private func updateOrigin(for screen: NSScreen) {
-        guard let appState else {
-            return
+        let bounds = screen.frame
+        let originY = max(bounds.minY, bounds.maxY - topInset - frame.height - 1)
+        let maximumX = max(bounds.minX, bounds.maxX - frame.width)
+        let preferredX = switch presentationLocation {
+        case .leftAligned: bounds.minX
+        case .rightAligned: maximumX
+        case .dynamic, .mousePointer, .iceIcon: horizontalAnchor.map { $0 - frame.width / 2 } ?? maximumX
         }
-
-        func getOrigin(for iceBarLocation: IceBarLocation) -> CGPoint {
-            let menuBarHeight = screen.getMenuBarHeight() ?? 0
-            let originY = ((screen.frame.maxY - 1) - menuBarHeight) - frame.height
-
-            var originForRightOfScreen: CGPoint {
-                CGPoint(x: screen.frame.maxX - frame.width, y: originY)
-            }
-
-            switch iceBarLocation {
-            case .dynamic:
-                if appState.eventManager.isMouseInsideEmptyMenuBarSpace {
-                    return getOrigin(for: .mousePointer)
-                }
-                return getOrigin(for: .iceIcon)
-            case .mousePointer:
-                guard let location = MouseCursor.locationAppKit else {
-                    return getOrigin(for: .iceIcon)
-                }
-
-                let lowerBound = screen.frame.minX
-                let upperBound = screen.frame.maxX - frame.width
-
-                guard lowerBound <= upperBound else {
-                    return originForRightOfScreen
-                }
-
-                return CGPoint(x: (location.x - frame.width / 2).clamped(to: lowerBound...upperBound), y: originY)
-            case .iceIcon:
-                let lowerBound = screen.frame.minX
-                let upperBound = screen.frame.maxX - frame.width
-
-                guard
-                    lowerBound <= upperBound,
-                    let section = appState.menuBarManager.section(withName: .visible),
-                    let itemFrame = section.controlItem.frame
-                else {
-                    return originForRightOfScreen
-                }
-
-                return CGPoint(x: (itemFrame.midX - frame.width / 2).clamped(to: lowerBound...upperBound), y: originY)
-            }
-        }
-
-        setFrameOrigin(getOrigin(for: appState.settingsManager.generalSettingsManager.iceBarLocation))
+        setFrameOrigin(CGPoint(x: preferredX.clamped(to: bounds.minX...maximumX), y: originY))
     }
 
     func show(section: MenuBarSection.Name, on screen: NSScreen) {
@@ -165,18 +131,65 @@ final class IceBarPanel: NSPanel {
         appState.navigationState.isIceBarPresented = true
         let request = UUID()
         presentationID = request
+        if let previousSection = currentSection, previousSection != section {
+            appState.menuBarManager.section(withName: previousSection)?.iceBarDidClose()
+        }
         currentSection = section
+        presentationScreen = screen
+        let imageCache = appState.imageCache
+        let cachedHeight = imageCache.screen?.displayID == screen.displayID ? imageCache.menuBarHeight : nil
+        topInset = max(screen.safeAreaInsets.top, cachedHeight ?? screen.getMenuBarHeight() ?? NSStatusBar.system.thickness)
+        presentationLocation = appState.settingsManager.generalSettingsManager.iceBarLocation
+        let followsPointer = presentationLocation == .mousePointer ||
+            (presentationLocation == .dynamic && appState.eventManager.isMouseInsideEmptyMenuBarSpace)
+        let iconFrame = appState.menuBarManager.section(withName: .visible)?.controlItem.frame
+        horizontalAnchor = followsPointer ? MouseCursor.locationAppKit?.x : iconFrame?.midX
         refreshTask?.cancel()
         refreshTask = nil
 
         colorManager.seedColorInfoIfNeeded(appState.menuBarManager.averageColorInfo)
+        tooltipPanel.hideImmediately()
         ignoresMouseEvents = false
-        contentView = IceBarHostingView(appState: appState, colorManager: colorManager, screen: screen, section: section) { [weak self] in
-            self?.close()
-        }
+        let wasVisible = isVisible
+        contentView = IceBarHostingView(
+            appState: appState,
+            colorManager: colorManager,
+            screen: screen,
+            section: section,
+            onHoverChange: { [weak self] item, anchorFrame, isHovering in
+                guard let self, let activeScreen = self.presentationScreen ?? self.screen else {
+                    return
+                }
+                if isHovering {
+                    self.tooltipPanel.show(
+                        title: item.displayName,
+                        anchoredTo: anchorFrame,
+                        on: activeScreen
+                    )
+                } else {
+                    self.tooltipPanel.scheduleHide()
+                }
+            },
+            onItemMouseDown: { [weak self] in
+                self?.tooltipPanel.hideImmediately()
+            },
+            closePanel: { [weak self] in
+                self?.close()
+            }
+        )
         updateOrigin(for: screen)
-        alphaValue = 1
-        orderFrontRegardless()
+        if wasVisible {
+            alphaValue = 1
+            orderFrontRegardless()
+        } else {
+            alphaValue = 0.01
+            orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.11
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                self.animator().alphaValue = 1
+            }
+        }
 
         refreshTask = Task { [weak self, weak appState] in
             guard let self, let appState else { return }
@@ -194,12 +207,156 @@ final class IceBarPanel: NSPanel {
         presentationID = UUID()
         refreshTask?.cancel()
         refreshTask = nil
+        tooltipPanel.hideImmediately()
         ignoresMouseEvents = true
+        if let currentSection {
+            appState?.menuBarManager.section(withName: currentSection)?.iceBarDidClose()
+        }
         currentSection = nil
+        presentationScreen = nil
         appState?.navigationState.isIceBarPresented = false
         guard isVisible else { return }
         super.close()
         contentView = nil
+    }
+}
+
+// MARK: - IceBarTooltipPanel
+
+@MainActor
+private final class IceBarTooltipPanel: NSPanel {
+    private var pendingTask: Task<Void, Never>?
+    private var currentTitle: String?
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    init() {
+        super.init(
+            contentRect: .zero,
+            styleMask: [.nonactivatingPanel, .borderless],
+            backing: .buffered,
+            defer: true
+        )
+        self.title = "Ice Bar Tooltip"
+        self.isFloatingPanel = true
+        self.hidesOnDeactivate = false
+        self.ignoresMouseEvents = true
+        self.animationBehavior = .none
+        self.backgroundColor = .clear
+        self.isOpaque = false
+        self.hasShadow = true
+        self.level = .mainMenu + 2
+        self.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .moveToActiveSpace]
+    }
+
+    func show(title: String, anchoredTo anchorFrame: CGRect, on screen: NSScreen) {
+        pendingTask?.cancel()
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            hideImmediately()
+            return
+        }
+        if isVisible {
+            present(title: trimmed, anchoredTo: anchorFrame, on: screen, animated: false)
+            return
+        }
+        pendingTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(100))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else {
+                return
+            }
+            self.present(title: trimmed, anchoredTo: anchorFrame, on: screen, animated: true)
+        }
+    }
+
+    func scheduleHide() {
+        pendingTask?.cancel()
+        guard isVisible else {
+            return
+        }
+        pendingTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(80))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else {
+                return
+            }
+            self.hideImmediately()
+        }
+    }
+
+    func hideImmediately() {
+        pendingTask?.cancel()
+        pendingTask = nil
+        currentTitle = nil
+        guard isVisible else {
+            return
+        }
+        orderOut(nil)
+    }
+
+    private func present(title: String, anchoredTo anchorFrame: CGRect, on screen: NSScreen, animated: Bool) {
+        if currentTitle != title || contentView == nil {
+            currentTitle = title
+            let pill = IceBarTooltipView(title: title)
+            let hosting = NSHostingView(rootView: pill)
+            let fittingSize = hosting.fittingSize
+            hosting.frame = CGRect(origin: .zero, size: fittingSize)
+            contentView = hosting
+            setContentSize(fittingSize)
+        }
+
+        let bounds = screen.frame
+        let horizontalMargin: CGFloat = 8
+        let minX = bounds.minX + horizontalMargin
+        let maxX = max(minX, bounds.maxX - frame.width - horizontalMargin)
+        let originX = (anchorFrame.midX - frame.width / 2).clamped(to: minX...maxX)
+        let gap: CGFloat = 5
+        var originY = anchorFrame.minY - frame.height - gap
+        if originY < bounds.minY + 4 {
+            originY = min(bounds.maxY - frame.height - 4, anchorFrame.maxY + gap)
+        }
+        setFrameOrigin(CGPoint(x: originX, y: originY))
+
+        if animated {
+            alphaValue = 0.01
+            orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.09
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                self.animator().alphaValue = 1
+            }
+        } else {
+            alphaValue = 1
+            orderFrontRegardless()
+        }
+    }
+}
+
+// MARK: - IceBarTooltipView
+
+private struct IceBarTooltipView: View {
+    let title: String
+
+    var body: some View {
+        Text(verbatim: title)
+            .font(.system(size: 12, weight: .medium))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(.regularMaterial, in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(.primary.opacity(0.14), lineWidth: 0.5)
+            }
     }
 }
 
@@ -215,17 +372,25 @@ private final class IceBarHostingView: NSHostingView<AnyView> {
         colorManager: IceBarColorManager,
         screen: NSScreen,
         section: MenuBarSection.Name,
+        onHoverChange: @escaping (MenuBarItem, CGRect, Bool) -> Void,
+        onItemMouseDown: @escaping () -> Void,
         closePanel: @escaping () -> Void
     ) {
         super.init(
-            rootView: IceBarContentView(screen: screen, section: section, closePanel: closePanel)
-                .environmentObject(appState)
-                .environmentObject(appState.appearanceManager)
-                .environmentObject(appState.imageCache)
-                .environmentObject(appState.itemManager)
-                .environmentObject(appState.menuBarManager)
-                .environmentObject(colorManager)
-                .erasedToAnyView()
+            rootView: IceBarContentView(
+                screen: screen,
+                section: section,
+                onHoverChange: onHoverChange,
+                onItemMouseDown: onItemMouseDown,
+                closePanel: closePanel
+            )
+            .environmentObject(appState)
+            .environmentObject(appState.appearanceManager)
+            .environmentObject(appState.imageCache)
+            .environmentObject(appState.itemManager)
+            .environmentObject(appState.menuBarManager)
+            .environmentObject(colorManager)
+            .erasedToAnyView()
         )
     }
 
@@ -258,6 +423,8 @@ private struct IceBarContentView: View {
 
     let screen: NSScreen
     let section: MenuBarSection.Name
+    let onHoverChange: (MenuBarItem, CGRect, Bool) -> Void
+    let onItemMouseDown: () -> Void
     let closePanel: () -> Void
 
     private var items: [MenuBarItem] {
@@ -276,8 +443,15 @@ private struct IceBarContentView: View {
         screen.hasNotch ? 0 : 2
     }
 
+    private var screenMenuBarHeight: CGFloat? {
+        if imageCache.screen?.displayID == screen.displayID, let height = imageCache.menuBarHeight {
+            return height
+        }
+        return screen.getMenuBarHeight()
+    }
+
     private var contentHeight: CGFloat? {
-        guard let menuBarHeight = imageCache.menuBarHeight ?? screen.getMenuBarHeight() else {
+        guard let menuBarHeight = screenMenuBarHeight else {
             return nil
         }
         if configuration.shapeKind != .none && configuration.isInset && screen.hasNotch {
@@ -317,7 +491,7 @@ private struct IceBarContentView: View {
             }
         }
         .padding(5)
-        .frame(maxWidth: imageCache.screen?.frame.width)
+        .frame(maxWidth: screen.frame.width)
         .fixedSize()
         .onFrameChange(update: $frame)
     }
@@ -352,11 +526,16 @@ private struct IceBarContentView: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     ForEach(items, id: \.windowID) { item in
-                        IceBarItemView(item: item, closePanel: closePanel)
+                        IceBarItemView(
+                            item: item,
+                            onHoverChange: onHoverChange,
+                            onItemMouseDown: onItemMouseDown,
+                            closePanel: closePanel
+                        )
                     }
                 }
             }
-            .environment(\.isScrollEnabled, frame.width == imageCache.screen?.frame.width)
+            .environment(\.isScrollEnabled, frame.width >= screen.frame.width - 1)
             .defaultScrollAnchor(.trailing)
             .scrollIndicatorsFlash(trigger: scrollIndicatorsFlashTrigger)
             .task {
@@ -373,6 +552,8 @@ private struct IceBarItemView: View {
     @EnvironmentObject var itemManager: MenuBarItemManager
 
     let item: MenuBarItem
+    let onHoverChange: (MenuBarItem, CGRect, Bool) -> Void
+    let onItemMouseDown: () -> Void
     let closePanel: () -> Void
 
     @State private var hovering = false
@@ -384,10 +565,7 @@ private struct IceBarItemView: View {
                 return
             }
             closePanel()
-            Task {
-                try await Task.sleep(for: .milliseconds(25))
-                itemManager.tempShowItem(item, clickWhenFinished: true, mouseButton: .left)
-            }
+            itemManager.tempShowItem(item, clickWhenFinished: true, mouseButton: .left)
         }
     }
 
@@ -397,10 +575,7 @@ private struct IceBarItemView: View {
                 return
             }
             closePanel()
-            Task {
-                try await Task.sleep(for: .milliseconds(25))
-                itemManager.tempShowItem(item, clickWhenFinished: true, mouseButton: .right)
-            }
+            itemManager.tempShowItem(item, clickWhenFinished: true, mouseButton: .right)
         }
     }
 
@@ -421,12 +596,26 @@ private struct IceBarItemView: View {
     var body: some View {
         if let image {
             Image(nsImage: image)
-                .scaleEffect(pressed ? 0.96 : 1)
-                .background(.foreground.opacity(pressed ? 0.20 : hovering ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 5))
-                .onHover { hovering = $0 }
+                .padding(.horizontal, 3)
+                .padding(.vertical, 2)
+                .scaleEffect(pressed ? 0.94 : 1)
+                .background(
+                    .foreground.opacity(pressed ? 0.22 : hovering ? 0.14 : 0),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .animation(.easeOut(duration: 0.08), value: pressed)
                 .contentShape(Rectangle())
                 .overlay {
-                    IceBarItemClickView(pressed: $pressed, item: item, leftClickAction: leftClickAction, rightClickAction: rightClickAction)
+                    IceBarItemClickView(
+                        hovering: $hovering,
+                        pressed: $pressed,
+                        item: item,
+                        onHoverChange: onHoverChange,
+                        onItemMouseDown: onItemMouseDown,
+                        leftClickAction: leftClickAction,
+                        rightClickAction: rightClickAction
+                    )
                 }
                 .accessibilityLabel(item.displayName)
                 .accessibilityAction(named: "left click", leftClickAction)
@@ -438,12 +627,16 @@ private struct IceBarItemView: View {
 // MARK: - IceBarItemClickView
 
 private struct IceBarItemClickView: NSViewRepresentable {
-    private final class Represented: NSView {
-        @Binding var pressed: Bool
-        let item: MenuBarItem
+    final class Represented: NSView {
+        var hovering: Binding<Bool>
+        var pressed: Binding<Bool>
+        var item: MenuBarItem
+        private var hoverTrackingArea: NSTrackingArea?
 
-        let leftClickAction: () -> Void
-        let rightClickAction: () -> Void
+        var onHoverChange: (MenuBarItem, CGRect, Bool) -> Void
+        var onItemMouseDown: () -> Void
+        var leftClickAction: () -> Void
+        var rightClickAction: () -> Void
 
         private var lastLeftMouseDownDate = Date.now
         private var lastRightMouseDownDate = Date.now
@@ -451,14 +644,49 @@ private struct IceBarItemClickView: NSViewRepresentable {
         private var lastLeftMouseDownLocation = CGPoint.zero
         private var lastRightMouseDownLocation = CGPoint.zero
 
-        init(pressed: Binding<Bool>, item: MenuBarItem, leftClickAction: @escaping () -> Void, rightClickAction: @escaping () -> Void) {
-            self._pressed = pressed
-            self.item = item
-            self.leftClickAction = leftClickAction
-            self.rightClickAction = rightClickAction
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        init(configuration: IceBarItemClickView) {
+            self.hovering = configuration.$hovering
+            self.pressed = configuration.$pressed
+            self.item = configuration.item
+            self.onHoverChange = configuration.onHoverChange
+            self.onItemMouseDown = configuration.onItemMouseDown
+            self.leftClickAction = configuration.leftClickAction
+            self.rightClickAction = configuration.rightClickAction
             super.init(frame: .zero)
-            self.toolTip = item.displayName
+            self.toolTip = nil
+            setAccessibilityElement(true)
+            setAccessibilityLabel(item.displayName)
+            setAccessibilityHelp(item.displayName)
         }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let hoverTrackingArea {
+                removeTrackingArea(hoverTrackingArea)
+            }
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+            addTrackingArea(area)
+            hoverTrackingArea = area
+        }
+
+        private var screenFrame: CGRect {
+            let rectInWindow = convert(bounds, to: nil)
+            return window?.convertToScreen(rectInWindow) ?? rectInWindow
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            hovering.wrappedValue = true
+            onHoverChange(item, screenFrame, true)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            hovering.wrappedValue = false
+            onHoverChange(item, screenFrame, false)
+        }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
         @available(*, unavailable)
         required init?(coder: NSCoder) {
@@ -470,25 +698,24 @@ private struct IceBarItemClickView: NSViewRepresentable {
         }
 
         override func mouseDown(with event: NSEvent) {
-            pressed = true
-            super.mouseDown(with: event)
+            pressed.wrappedValue = true
+            onItemMouseDown()
             lastLeftMouseDownDate = .now
             lastLeftMouseDownLocation = NSEvent.mouseLocation
         }
 
         override func rightMouseDown(with event: NSEvent) {
-            pressed = true
-            super.rightMouseDown(with: event)
+            pressed.wrappedValue = true
+            onItemMouseDown()
             lastRightMouseDownDate = .now
             lastRightMouseDownLocation = NSEvent.mouseLocation
         }
 
         override func mouseUp(with event: NSEvent) {
-            pressed = false
-            super.mouseUp(with: event)
+            pressed.wrappedValue = false
             guard
-                Date.now.timeIntervalSince(lastLeftMouseDownDate) < 0.5,
-                absoluteDistance(lastLeftMouseDownLocation, NSEvent.mouseLocation) < 5
+                Date.now.timeIntervalSince(lastLeftMouseDownDate) < 0.75,
+                absoluteDistance(lastLeftMouseDownLocation, NSEvent.mouseLocation) < 10
             else {
                 return
             }
@@ -496,11 +723,10 @@ private struct IceBarItemClickView: NSViewRepresentable {
         }
 
         override func rightMouseUp(with event: NSEvent) {
-            pressed = false
-            super.rightMouseUp(with: event)
+            pressed.wrappedValue = false
             guard
-                Date.now.timeIntervalSince(lastRightMouseDownDate) < 0.5,
-                absoluteDistance(lastRightMouseDownLocation, NSEvent.mouseLocation) < 5
+                Date.now.timeIntervalSince(lastRightMouseDownDate) < 0.75,
+                absoluteDistance(lastRightMouseDownLocation, NSEvent.mouseLocation) < 10
             else {
                 return
             }
@@ -508,15 +734,30 @@ private struct IceBarItemClickView: NSViewRepresentable {
         }
     }
 
+    @Binding var hovering: Bool
     @Binding var pressed: Bool
     let item: MenuBarItem
 
+    let onHoverChange: (MenuBarItem, CGRect, Bool) -> Void
+    let onItemMouseDown: () -> Void
     let leftClickAction: () -> Void
     let rightClickAction: () -> Void
 
-    func makeNSView(context: Context) -> NSView {
-        Represented(pressed: $pressed, item: item, leftClickAction: leftClickAction, rightClickAction: rightClickAction)
+    func makeNSView(context: Context) -> Represented {
+        Represented(configuration: self)
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) { }
+    func updateNSView(_ nsView: Represented, context: Context) {
+        nsView.hovering = $hovering
+        nsView.pressed = $pressed
+        nsView.onHoverChange = onHoverChange
+        nsView.onItemMouseDown = onItemMouseDown
+        nsView.leftClickAction = leftClickAction
+        nsView.rightClickAction = rightClickAction
+        if nsView.item != item {
+            nsView.item = item
+            nsView.setAccessibilityLabel(item.displayName)
+            nsView.setAccessibilityHelp(item.displayName)
+        }
+    }
 }

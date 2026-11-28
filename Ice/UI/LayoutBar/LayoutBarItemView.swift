@@ -123,28 +123,6 @@ final class LayoutBarItemView: NSView {
         cancellables = c
     }
 
-    /// Provides an alert to display when the item view is disabled.
-    func provideAlertForDisabledItem() -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Menu bar item is not movable.")
-        alert.informativeText = String(localized: "macOS prohibits \"\(item.displayName)\" from being moved.")
-        return alert
-    }
-
-    /// Provides an alert to display when a menu bar item is unresponsive.
-    func provideAlertForUnresponsiveItem() -> NSAlert {
-        let alert = provideAlertForDisabledItem()
-        alert.informativeText = String(localized: "\(item.displayName) is unresponsive. Until it is restarted, it cannot be moved. Movement of other menu bar items may also be affected until this is resolved.")
-        return alert
-    }
-
-    private var isUnresponsive: Bool {
-        if #available(macOS 26.0, *), !item.hasRealWindowID {
-            return AXMenuBarItemProvider.shared.isUnresponsive(item.ownerPID)
-        }
-        return Bridging.responsivity(for: item.ownerPID) == .unresponsive
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         if !isDraggingPlaceholder {
             let imageBounds = if item.hasRealWindowID {
@@ -169,23 +147,6 @@ final class LayoutBarItemView: NSView {
                 NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?
                     .draw(in: badge.insetBy(dx: 2, dy: 2))
             }
-            if isUnresponsive {
-                let warningImage = NSImage.warning
-                let width: CGFloat = 15
-                let scale = width / warningImage.size.width
-                let size = CGSize(
-                    width: width,
-                    height: warningImage.size.height * scale
-                )
-                warningImage.draw(
-                    in: CGRect(
-                        x: bounds.maxX - size.width,
-                        y: bounds.minY,
-                        width: size.width,
-                        height: size.height
-                    )
-                )
-            }
         }
     }
 
@@ -197,7 +158,12 @@ final class LayoutBarItemView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard supportsItemMoving, item.isMovable, let appState, let container = superview as? LayoutBarContainer else {
+        guard
+            supportsItemMoving,
+            let appState,
+            !appState.itemManager.layoutMoveInProgress,
+            let container = superview as? LayoutBarContainer
+        else {
             return nil
         }
         let menu = NSMenu()
@@ -217,68 +183,38 @@ final class LayoutBarItemView: NSView {
         return menu
     }
 
-    private func presentAlert(_ alert: NSAlert) {
-        if let hostWindow = window ?? appState?.settingsWindow {
-            guard hostWindow.attachedSheet == nil else {
-                return
-            }
-            alert.beginSheetModal(for: hostWindow, completionHandler: nil)
-        } else {
-            alert.runModal()
-        }
-    }
-
     @objc private func selectSection(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? MenuBarSection.Name else {
-            return
-        }
-        if isUnresponsive {
-            presentAlert(provideAlertForUnresponsiveItem())
             return
         }
         move(to: name)
     }
 
     func move(to section: MenuBarSection.Name) {
-        guard let appState, appState.menuBarManager.section(withName: section)?.isEnabled == true else {
-            return
-        }
-        let items = MenuBarItem.getMenuBarItems(onScreenOnly: false, activeSpaceOnly: true)
-        let boundary: MenuBarItemInfo = section == .alwaysHidden ? .alwaysHiddenControlItem : .hiddenControlItem
-        if let anchor = items.first(where: { $0.info == boundary }) {
-            move(to: section == .visible ? .rightOfItem(anchor) : .leftOfItem(anchor))
-        }
-    }
-
-    func move(to destination: MenuBarItemManager.MoveDestination) {
-        guard let appState else {
-            return
-        }
-        Task {
-            try await Task.sleep(for: .milliseconds(25))
-            do {
-                try await appState.itemManager.slowMove(item: item, to: destination)
-                appState.itemManager.removeTempShownItemFromCache(with: item.info)
-            } catch {
-                Logger.layoutBar.error("Error moving menu bar item: \(error)")
-                presentAlert(NSAlert(error: error))
+        appState?.itemManager.moveFromLayout(item) { [weak appState] in
+            guard appState?.menuBarManager.section(withName: section)?.isEnabled == true else {
+                return nil
+            }
+            let boundary: MenuBarItemInfo = section == .alwaysHidden ? .alwaysHiddenControlItem : .hiddenControlItem
+            let items = MenuBarItem.getMenuBarItems(onScreenOnly: false, activeSpaceOnly: true)
+            return items.first(where: { $0.info == boundary }).map {
+                section == .visible ? .rightOfItem($0) : .leftOfItem($0)
             }
         }
     }
 
+    func move(to destination: MenuBarItemManager.MoveDestination) {
+        appState?.itemManager.moveFromLayout(item) { destination }
+    }
+
     override func mouseDragged(with event: NSEvent) {
         super.mouseDragged(with: event)
-        guard supportsItemMoving else {
+        guard supportsItemMoving, appState?.itemManager.layoutMoveInProgress == false else {
             return
         }
 
         guard isEnabled else {
-            presentAlert(provideAlertForDisabledItem())
-            return
-        }
-
-        guard !isUnresponsive else {
-            presentAlert(provideAlertForUnresponsiveItem())
+            appState?.itemManager.showFixedLayoutItemMessage()
             return
         }
 
@@ -359,9 +295,4 @@ extension LayoutBarItemView: NSAccessibilityLayoutItem { }
 // MARK: Layout Bar Item Pasteboard Type
 extension NSPasteboard.PasteboardType {
     static let layoutBarItem = Self("\(Constants.bundleIdentifier).layout-bar-item")
-}
-
-// MARK: - Logger
-private extension Logger {
-    static let layoutBar = Logger(category: "LayoutBar")
 }

@@ -20,7 +20,9 @@ struct LayoutBar: View {
         }
 
         func updateNSView(_ nsView: LayoutBarScrollView, context: Context) {
-            nsView.spacing = spacing
+            if nsView.spacing != spacing {
+                nsView.spacing = spacing
+            }
         }
     }
 
@@ -60,11 +62,13 @@ struct LayoutBar: View {
                         style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: isEmpty && !isTargeted ? [4, 4] : [])
                     )
                     if isEmpty && !isTargeted && itemManager.lastCacheError == nil {
-                        Text("Drag menu bar items here")
+                        Text("Drag icons here, or right-click an icon to move it to this section.")
                             .font(.callout)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 3)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
                             .background(.regularMaterial, in: Capsule())
+                            .padding(.horizontal, 10)
                     }
                 }
                 .allowsHitTesting(false)

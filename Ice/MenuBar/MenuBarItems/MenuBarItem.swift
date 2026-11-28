@@ -91,16 +91,19 @@ struct MenuBarItem {
 
     private var applicationDisplayName: String {
         if let snapshot, snapshot.bundleIdentifier == "com.apple.MenuBarAgent" {
-            return snapshot.detail ?? snapshot.title ?? snapshot.identifier ?? String(localized: "Unknown")
+            return firstDisplayName(snapshot.detail, snapshot.title)
         }
-        guard let owningApplication else {
-            return ownerName ?? title ?? String(localized: "Unknown")
+        let application = owningApplication
+        let namespace = MenuBarItemInfo.Namespace(application?.bundleIdentifier)
+        if namespace == .controlCenter || namespace == .systemUIServer {
+            return firstDisplayName(title, snapshot?.detail, application?.localizedName, ownerName)
         }
-        let namespace = MenuBarItemInfo.Namespace(owningApplication.bundleIdentifier)
-        if let title, namespace == .controlCenter || namespace == .systemUIServer {
-            return title
-        }
-        return owningApplication.localizedName ?? ownerName ?? owningApplication.bundleIdentifier ?? String(localized: "Unknown")
+        return firstDisplayName(application?.localizedName, ownerName, snapshot?.detail, title)
+    }
+
+    private func firstDisplayName(_ candidates: String?...) -> String {
+        candidates.lazy.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? String(localized: "Unknown")
     }
 
     private var systemItemName: LocalizedStringResource? {
@@ -108,10 +111,24 @@ struct MenuBarItem {
             switch snapshot.bundleIdentifier {
             case "com.apple.MenuBarAgent", "com.apple.controlcenter":
                 switch snapshot.identifier {
+                case "com.apple.menuextra.accessibility": return LocalizedStringResource("Accessibility Shortcuts")
+                case "com.apple.menuextra.airdrop": return LocalizedStringResource("AirDrop")
                 case "com.apple.menuextra.battery": return LocalizedStringResource("Battery")
+                case "com.apple.menuextra.bluetooth": return LocalizedStringResource("Bluetooth")
                 case "com.apple.menuextra.clock": return LocalizedStringResource("Clock")
                 case "com.apple.menuextra.controlcenter": return LocalizedStringResource("Control Center")
+                case "com.apple.menuextra.display": return LocalizedStringResource("Display")
+                case "com.apple.menuextra.focus": return LocalizedStringResource("Focus")
+                case "com.apple.menuextra.keyboardbrightness": return LocalizedStringResource("Keyboard Brightness")
                 case "com.apple.menuextra.now-playing": return LocalizedStringResource("Now Playing")
+                case "com.apple.menuextra.screenmirroring": return LocalizedStringResource("Screen Mirroring")
+                case "com.apple.menuextra.siri": return LocalizedStringResource("Siri")
+                case "com.apple.menuextra.sound": return LocalizedStringResource("Sound")
+                case "com.apple.menuextra.spotlight": return LocalizedStringResource("Spotlight")
+                case "com.apple.menuextra.stagemanager": return LocalizedStringResource("Stage Manager")
+                case "com.apple.menuextra.timemachine": return LocalizedStringResource("Time Machine")
+                case "com.apple.menuextra.userswitcher": return LocalizedStringResource("Fast User Switching")
+                case "com.apple.menuextra.vpn": return LocalizedStringResource("VPN")
                 case "com.apple.menuextra.wifi": return LocalizedStringResource("Wi-Fi")
                 default: break
                 }

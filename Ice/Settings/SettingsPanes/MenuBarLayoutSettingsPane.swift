@@ -90,6 +90,59 @@ struct MenuBarLayoutSettingsPane: View {
                     layoutBars
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let feedback = manager.layoutMoveFeedback {
+                    moveFeedback(feedback)
+                        .task(id: feedback.id) {
+                            guard !manager.layoutMoveInProgress else { return }
+                            do {
+                                try await Task.sleep(for: .seconds(5))
+                                withAnimation(.easeOut(duration: 0.15)) {
+                                    manager.dismissLayoutMoveFeedback()
+                                }
+                            } catch {
+                                // A newer operation replaced this message.
+                            }
+                        }
+                        .padding([.horizontal, .bottom], 12)
+                        .transition(.opacity)
+                }
+            }
+        }
+
+        private func moveFeedback(_ feedback: MenuBarItemManager.LayoutMoveFeedback) -> some View {
+            HStack(spacing: 8) {
+                if manager.layoutMoveInProgress {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: feedback.isError ? "exclamationmark.circle" : "checkmark.circle")
+                        .foregroundStyle(feedback.isError ? Color.orange : Color.green)
+                }
+                Text(verbatim: feedback.message)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                if !manager.layoutMoveInProgress {
+                    Button("Dismiss", systemImage: "xmark") {
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            manager.dismissLayoutMoveFeedback()
+                        }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+                    .help("Dismiss")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(.primary.opacity(0.1), lineWidth: 0.5)
+            }
+            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
         }
 
         @ViewBuilder
@@ -113,7 +166,7 @@ struct MenuBarLayoutSettingsPane: View {
                         Text(isRefreshing ? "Refreshing…" : "Refresh")
                     }
                 }
-                .disabled(isRefreshing)
+                .disabled(isRefreshing || manager.layoutMoveInProgress)
             }
         }
 
@@ -169,7 +222,7 @@ struct MenuBarLayoutSettingsPane: View {
                             Text("Check Again")
                         }
                     }
-                    .disabled(isRefreshing)
+                    .disabled(isRefreshing || manager.layoutMoveInProgress)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -187,6 +240,9 @@ struct MenuBarLayoutSettingsPane: View {
         }
 
         private func refresh() {
+            guard !isRefreshing, !manager.layoutMoveInProgress else {
+                return
+            }
             isRefreshing = true
             Task {
                 defer { isRefreshing = false }

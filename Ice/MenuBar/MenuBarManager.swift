@@ -105,9 +105,9 @@ final class MenuBarManager: ObservableObject {
             else {
                 continue
             }
-            // Reserve the chevron, the leading inset of the right-side group and the divider's system padding.
-            let reservedWidth = button.width + 65
-            return max(0, floor(firstVisibleX - rightArea.minX - reservedWidth))
+            // Reserve the leading edge after the overflow chevron and the divider's system padding.
+            let reservedGap: CGFloat = 32
+            return max(0, floor(firstVisibleX - button.maxX - reservedGap))
         }
         return 0
     }
@@ -242,13 +242,23 @@ final class MenuBarManager: ObservableObject {
                 if
                     let self,
                     let appState,
+                    appState.settingsManager.generalSettingsManager.autoRehide,
                     case .focusedApp = appState.settingsManager.generalSettingsManager.rehideStrategy,
-                    let hiddenSection = section(withName: .hidden),
-                    !appState.eventManager.isMouseInsideMenuBar
+                    sections.contains(where: { !$0.isHidden }),
+                    !appState.eventManager.isMouseInsideMenuBar,
+                    !appState.eventManager.isMouseInsideIceBar
                 {
                     Task {
-                        try await Task.sleep(for: .seconds(0.1))
-                        hiddenSection.hide()
+                        try? await Task.sleep(for: .seconds(0.1))
+                        guard
+                            !appState.eventManager.isMouseInsideMenuBar,
+                            !appState.eventManager.isMouseInsideIceBar
+                        else {
+                            return
+                        }
+                        for section in self.sections where !section.isHidden {
+                            section.hide()
+                        }
                     }
                 }
             }
@@ -265,6 +275,18 @@ final class MenuBarManager: ObservableObject {
             .autoconnect()
             .sink { [weak self] _ in
                 self?.updateAverageColorInfo()
+            }
+            .store(in: &c)
+
+        appState?.settingsManager.generalSettingsManager.$useIceBar
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                for section in sections where !section.isHidden {
+                    section.hide()
+                }
             }
             .store(in: &c)
 

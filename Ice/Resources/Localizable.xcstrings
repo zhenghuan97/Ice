@@ -31,6 +31,16 @@
         }
       }
     },
+    "%@ isn’t responding. Reopen the app and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”暂时没有响应，请重新打开该应用后再试。"
+          }
+        }
+      }
+    },
     "A new update is available" : {
       "localizations" : {
         "zh-Hans" : {
@@ -121,6 +131,16 @@
         }
       }
     },
+    "Add Color Stop" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加色标"
+          }
+        }
+      }
+    },
     "Add a separate section for icons you rarely use." : {
       "localizations" : {
         "zh-Hans" : {
@@ -141,22 +161,42 @@
         }
       }
     },
-    "Add Color Stop" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加色标"
-          }
-        }
-      }
-    },
     "Advanced" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "高级"
+          }
+        }
+      }
+    },
+    "AirDrop" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隔空投送"
+          }
+        }
+      }
+    },
+    "Align left" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "靠左对齐"
+          }
+        }
+      }
+    },
+    "Align right" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "靠右对齐"
           }
         }
       }
@@ -181,6 +221,16 @@
         }
       }
     },
+    "App Updates" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用更新"
+          }
+        }
+      }
+    },
     "App language" : {
       "localizations" : {
         "zh-Hans" : {
@@ -197,16 +247,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "外观"
-          }
-        }
-      }
-    },
-    "App Updates" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "应用更新"
           }
         }
       }
@@ -321,6 +361,16 @@
         }
       }
     },
+    "BETA" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试版"
+          }
+        }
+      }
+    },
     "Battery" : {
       "localizations" : {
         "zh-Hans" : {
@@ -331,12 +381,12 @@
         }
       }
     },
-    "BETA" : {
+    "Bluetooth" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "测试版"
+            "value" : "蓝牙"
           }
         }
       }
@@ -411,16 +461,6 @@
         }
       }
     },
-    "Check for new versions in the background." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在后台检查是否有新版。"
-          }
-        }
-      }
-    },
     "Check for Updates" : {
       "localizations" : {
         "zh-Hans" : {
@@ -437,6 +477,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "检查更新…"
+          }
+        }
+      }
+    },
+    "Check for new versions in the background." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在后台检查是否有新版。"
           }
         }
       }
@@ -631,6 +681,16 @@
         }
       }
     },
+    "Couldn’t move %@. Refresh and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法移动“%@”，请点击刷新后重试。"
+          }
+        }
+      }
+    },
     "Custom" : {
       "localizations" : {
         "zh-Hans" : {
@@ -667,6 +727,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认"
+          }
+        }
+      }
+    },
+    "Dismiss" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭提示"
+          }
+        }
+      }
+    },
+    "Display" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示器"
           }
         }
       }
@@ -747,6 +827,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自动下载可用更新，方便之后安装。"
+          }
+        }
+      }
+    },
+    "Drag icons here, or right-click an icon to move it to this section." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将图标拖到这里，或右键图标移入此分区"
           }
         }
       }
@@ -917,6 +1007,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "访达"
+          }
+        }
+      }
+    },
+    "Fixed system icons such as Control Center and the clock cannot be moved." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统固定图标（如控制中心、时钟）无法调整位置。"
           }
         }
       }
@@ -1421,26 +1521,6 @@
         }
       }
     },
-    "macOS did not accept the new position for \"%@\"." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS 不允许把“%@”移到这个位置。"
-          }
-        }
-      }
-    },
-    "macOS is hiding \"%@\" or its destination. Make room in the menu bar and try again." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS 当前隐藏了“%@”或它要移到的位置。请先在菜单栏腾出空间再重试。"
-          }
-        }
-      }
-    },
     "Make more room in the menu bar by hiding the left application menus if needed" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1631,6 +1711,36 @@
         }
       }
     },
+    "Moved %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已移动“%@”。"
+          }
+        }
+      }
+    },
+    "Moving %@ took too long. Refresh and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移动“%@”超时，请点击刷新后重试。"
+          }
+        }
+      }
+    },
+    "Moving %@…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在移动“%@”…"
+          }
+        }
+      }
+    },
     "Music Recognition" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1741,22 +1851,22 @@
         }
       }
     },
-    "Open hidden icons in a floating row below the menu bar." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "悬浮第二栏会在菜单栏下方弹出一行，显示隐藏的图标。"
-          }
-        }
-      }
-    },
     "Open Ice Settings" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开 Ice 设置"
+          }
+        }
+      }
+    },
+    "Open hidden icons in a floating row below the menu bar." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "悬浮第二栏会在菜单栏下方弹出一行，显示隐藏的图标。"
           }
         }
       }
@@ -2371,6 +2481,16 @@
         }
       }
     },
+    "Siri" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siri"
+          }
+        }
+      }
+    },
     "Smart" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2397,6 +2517,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "纯色"
+          }
+        }
+      }
+    },
+    "Sound" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "声音"
           }
         }
       }
@@ -2601,6 +2731,26 @@
         }
       }
     },
+    "The Ice Bar stays at the left edge of the display" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "悬浮第二栏固定在屏幕左侧边缘"
+          }
+        }
+      }
+    },
+    "The Ice Bar stays at the right edge of the display" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "悬浮第二栏固定在屏幕右侧边缘"
+          }
+        }
+      }
+    },
     "The Ice Bar's location changes based on context" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2677,6 +2827,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "浅色和深色外观设置都将恢复为默认值。"
+          }
+        }
+      }
+    },
+    "This section is unavailable. Refresh and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此分区暂时不可用，请点击刷新后重试。"
           }
         }
       }
@@ -2871,6 +3031,16 @@
         }
       }
     },
+    "VPN" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN"
+          }
+        }
+      }
+    },
     "Version %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2967,6 +3137,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "左键点按"
+          }
+        }
+      }
+    },
+    "macOS did not accept the new position for \"%@\"." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 不允许把“%@”移到这个位置。"
+          }
+        }
+      }
+    },
+    "macOS is hiding \"%@\" or its destination. Make room in the menu bar and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 当前隐藏了“%@”或它要移到的位置。请先在菜单栏腾出空间再重试。"
           }
         }
       }

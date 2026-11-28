@@ -106,6 +106,7 @@ final class LayoutBarContainer: NSView {
                         return
                     }
                     if arrangedViews.contains(where: { $0.item.hasRealWindowID }) {
+                        shouldAnimateNextLayoutPass = false
                         layoutArrangedViews()
                     }
                 }
@@ -264,7 +265,9 @@ final class LayoutBarContainer: NSView {
             // updating normally relies on the presence of other arranged views,
             // but if the container is empty, it needs to be handled separately
             guard !arrangedViews.filter({ $0.isEnabled }).isEmpty else {
-                arrangedViews.insert(sourceView, at: 0)
+                if !arrangedViews.contains(sourceView) {
+                    arrangedViews.insert(sourceView, at: 0)
+                }
                 return .move
             }
             // convert dragging location from window coordinates
@@ -308,15 +311,31 @@ final class LayoutBarContainer: NSView {
         }
     }
 
-    @available(macOS 26.0, *)
-    func moveAXItem(_ source: LayoutBarItemView, for draggingInfo: NSDraggingInfo) {
+    private func accessibilityInsertionPoint(
+        for source: LayoutBarItemView,
+        draggingInfo: NSDraggingInfo
+    ) -> (next: LayoutBarItemView?, last: LayoutBarItemView?) {
         let x = convert(draggingInfo.draggingLocation, from: nil).x
-        let views = arrangedViews.filter { $0.item.info != source.item.info }
+        let views = arrangedViews.filter { $0.item.windowID != source.item.windowID }
         let end = views.lastIndex(where: \.isEnabled).map { $0 + 1 } ?? 0
         let insertion = min(views.firstIndex { x < $0.frame.midX } ?? views.count, end)
-        if views.indices.contains(insertion) {
-            source.move(to: .leftOfItem(views[insertion].item))
-        } else if let last = views.last {
+        return (views.indices.contains(insertion) ? views[insertion] : nil, views.last)
+    }
+
+    func insertionMarkerX(for draggingInfo: NSDraggingInfo) -> CGFloat? {
+        guard let source = draggingInfo.draggingSource as? LayoutBarItemView, !source.item.hasRealWindowID else {
+            return nil
+        }
+        let point = accessibilityInsertionPoint(for: source, draggingInfo: draggingInfo)
+        return point.next?.frame.minX ?? point.last?.frame.maxX ?? 0
+    }
+
+    @available(macOS 26.0, *)
+    func moveAXItem(_ source: LayoutBarItemView, for draggingInfo: NSDraggingInfo) {
+        let point = accessibilityInsertionPoint(for: source, draggingInfo: draggingInfo)
+        if let next = point.next {
+            source.move(to: .leftOfItem(next.item))
+        } else if let last = point.last {
             source.move(to: .rightOfItem(last.item))
         } else if !arrangedViews.contains(source) {
             source.move(to: section.name)

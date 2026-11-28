@@ -16,6 +16,9 @@ enum IceBarLocation: Int, CaseIterable, Identifiable {
     /// The Ice Bar will appear centered below the Ice icon.
     case iceIcon = 2
 
+    case leftAligned = 3
+    case rightAligned = 4
+
     var id: Int { rawValue }
 
     /// Localized string key representation.
@@ -24,6 +27,8 @@ enum IceBarLocation: Int, CaseIterable, Identifiable {
         case .dynamic: "Dynamic"
         case .mousePointer: "Mouse pointer"
         case .iceIcon: "Ice icon"
+        case .leftAligned: "Align left"
+        case .rightAligned: "Align right"
         }
     }
 }

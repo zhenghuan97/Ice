@@ -73,38 +73,18 @@ final class MenuBarSection {
         guard let appState else {
             return nil
         }
-        if appState.isActiveSpaceFullscreen {
+        let location = appState.settingsManager.generalSettingsManager.iceBarLocation
+        if appState.isActiveSpaceFullscreen || location == .mousePointer ||
+            (location == .dynamic && appState.eventManager.isMouseInsideEmptyMenuBarSpace) {
             return NSScreen.screenWithMouse ?? NSScreen.main
-        } else {
-            return NSScreen.main
         }
+        return NSScreen.main
     }
 
     /// A Boolean value that indicates whether the section is hidden.
     var isHidden: Bool {
-        if useIceBar {
-            if controlItem.state == .showItems {
-                return false
-            }
-            switch name {
-            case .visible, .hidden:
-                return iceBarPanel?.currentSection != .hidden
-            case .alwaysHidden:
-                return iceBarPanel?.currentSection != .alwaysHidden
-            }
-        }
-        switch name {
-        case .visible, .hidden:
-            if iceBarPanel?.currentSection == .hidden {
-                return false
-            }
-            return controlItem.state == .hideItems
-        case .alwaysHidden:
-            if iceBarPanel?.currentSection == .alwaysHidden {
-                return false
-            }
-            return controlItem.state == .hideItems
-        }
+        let panelSection: Name = name == .alwaysHidden ? .alwaysHidden : .hidden
+        return iceBarPanel?.currentSection != panelSection && controlItem.state == .hideItems
     }
 
     /// A Boolean value that indicates whether the section is enabled.
@@ -136,19 +116,6 @@ final class MenuBarSection {
         self.init(name: name, controlItem: controlItem, appState: appState)
     }
 
-    private func needsIceBar(on screen: NSScreen, appState: AppState) -> Bool {
-        guard #available(macOS 26.0, *), let rightArea = screen.auxiliaryTopRightArea else {
-            return false
-        }
-        let cache = appState.itemManager.itemCache
-        let sections: [Name] = name == .alwaysHidden ? [.visible, .hidden, .alwaysHidden] : [.visible, .hidden]
-        let items = sections.flatMap { cache[$0] }
-        let width = items.reduce(CGFloat(24)) { total, item in
-            total + max(24, item.frame.width) + 6
-        }
-        return items.isEmpty || width > rightArea.width
-    }
-
     /// Shows the section.
     func show() {
         if #available(macOS 26.0, *), appState?.itemManager.isPerformingAXInteraction == true {
@@ -165,49 +132,36 @@ final class MenuBarSection {
             // TODO: Can we use isEnabled for this check?
             return
         }
-        let showInIceBar = useIceBar || screenForIceBar.map { needsIceBar(on: $0, appState: appState) } == true
-        switch name {
-        case .visible where showInIceBar, .hidden where showInIceBar:
-            if let screenForIceBar {
-                iceBarPanel?.show(section: .hidden, on: screenForIceBar)
-            }
-            for section in appState.menuBarManager.sections {
+        if useIceBar, let screen = screenForIceBar, let iceBarPanel {
+            let panelName: Name = name == .alwaysHidden ? .alwaysHidden : .hidden
+            for section in appState.menuBarManager.sections where section.controlItem.state != .hideItems {
                 section.controlItem.state = .hideItems
+                section.stopRehideChecks()
             }
-        case .alwaysHidden where showInIceBar:
-            if let screenForIceBar {
-                iceBarPanel?.show(section: .alwaysHidden, on: screenForIceBar)
-            }
-            for section in appState.menuBarManager.sections {
-                section.controlItem.state = .hideItems
-            }
-        case .visible:
-            iceBarPanel?.close()
-            guard let hiddenSection = appState.menuBarManager.section(withName: .hidden) else {
-                return
-            }
-            controlItem.state = .showItems
-            hiddenSection.controlItem.state = .showItems
-        case .hidden:
-            iceBarPanel?.close()
-            guard let visibleSection = appState.menuBarManager.section(withName: .visible) else {
-                return
-            }
-            controlItem.state = .showItems
-            visibleSection.controlItem.state = .showItems
-        case .alwaysHidden:
-            iceBarPanel?.close()
-            guard
-                let hiddenSection = appState.menuBarManager.section(withName: .hidden),
-                let visibleSection = appState.menuBarManager.section(withName: .visible)
-            else {
-                return
-            }
-            controlItem.state = .showItems
-            hiddenSection.controlItem.state = .showItems
-            visibleSection.controlItem.state = .showItems
+            iceBarPanel.show(section: panelName, on: screen)
+            appState.menuBarManager.section(withName: panelName)?.startRehideChecks()
+            return
         }
-        startRehideChecks()
+        iceBarPanel?.close()
+        let sections = appState.menuBarManager.sections
+        for section in sections where section.name != .alwaysHidden || name == .alwaysHidden {
+            if section.controlItem.state != .showItems {
+                section.controlItem.state = .showItems
+            }
+        }
+        if
+            #available(macOS 26.0, *),
+            name != .alwaysHidden,
+            let alwaysHidden = appState.menuBarManager.section(withName: .alwaysHidden),
+            alwaysHidden.controlItem.state == .hideItems
+        {
+            alwaysHidden.controlItem.updateModernLength(
+                isVisible: alwaysHidden.controlItem.isVisible,
+                state: alwaysHidden.controlItem.state
+            )
+        }
+        let monitorName: Name = name == .alwaysHidden ? .alwaysHidden : .hidden
+        appState.menuBarManager.section(withName: monitorName)?.startRehideChecks()
     }
 
     /// Hides the section.
@@ -222,36 +176,31 @@ final class MenuBarSection {
             return
         }
         iceBarPanel?.close()
-        switch name {
-        case _ where useIceBar:
+        if !useIceBar && name == .alwaysHidden {
+            controlItem.state = .hideItems
+            stopRehideChecks()
+            let hiddenSection = appState.menuBarManager.section(withName: .hidden)
+            if hiddenSection?.isHidden == false {
+                hiddenSection?.startRehideChecks()
+            }
+        } else {
             for section in appState.menuBarManager.sections {
-                section.controlItem.state = .hideItems
+                if section.controlItem.state != .hideItems {
+                    section.controlItem.state = .hideItems
+                }
+                section.stopRehideChecks()
             }
-        case .visible:
-            guard
-                let hiddenSection = appState.menuBarManager.section(withName: .hidden),
-                let alwaysHiddenSection = appState.menuBarManager.section(withName: .alwaysHidden)
-            else {
-                return
+            if
+                #available(macOS 26.0, *),
+                let alwaysHidden = appState.menuBarManager.section(withName: .alwaysHidden)
+            {
+                alwaysHidden.controlItem.updateModernLength(
+                    isVisible: alwaysHidden.controlItem.isVisible,
+                    state: alwaysHidden.controlItem.state
+                )
             }
-            controlItem.state = .hideItems
-            hiddenSection.controlItem.state = .hideItems
-            alwaysHiddenSection.controlItem.state = .hideItems
-        case .hidden:
-            guard
-                let visibleSection = appState.menuBarManager.section(withName: .visible),
-                let alwaysHiddenSection = appState.menuBarManager.section(withName: .alwaysHidden)
-            else {
-                return
-            }
-            controlItem.state = .hideItems
-            visibleSection.controlItem.state = .hideItems
-            alwaysHiddenSection.controlItem.state = .hideItems
-        case .alwaysHidden:
-            controlItem.state = .hideItems
         }
         appState.allowShowOnHover()
-        stopRehideChecks()
     }
 
     /// Toggles the visibility of the section.
@@ -275,10 +224,14 @@ final class MenuBarSection {
         }
     }
 
+    /// Releases the timed rehide monitor when the panel dismisses itself.
+    func iceBarDidClose() {
+        stopRehideChecks()
+    }
+
     /// Starts running checks to determine when to rehide the section.
     private func startRehideChecks() {
-        rehideTimer?.invalidate()
-        rehideMonitor?.stop()
+        stopRehideChecks()
 
         guard
             let appState,
@@ -295,25 +248,23 @@ final class MenuBarSection {
             else {
                 return event
             }
-            if NSEvent.mouseLocation.y < screen.visibleFrame.maxY {
+            if shouldStartRehideTimer(on: screen) {
                 if rehideTimer == nil {
                     rehideTimer = .scheduledTimer(
                         withTimeInterval: appState.settingsManager.generalSettingsManager.rehideInterval,
                         repeats: false
-                    ) { [weak self] _ in
+                    ) { [weak self] timer in
                         guard
                             let self,
                             let screen = NSScreen.main
                         else {
                             return
                         }
-                        if NSEvent.mouseLocation.y < screen.visibleFrame.maxY {
-                            Task {
-                                await self.hide()
-                            }
-                        } else {
-                            Task {
-                                await self.startRehideChecks()
+                        Task { @MainActor in
+                            guard self.rehideTimer === timer else { return }
+                            self.rehideTimer = nil
+                            if self.shouldStartRehideTimer(on: screen) {
+                                self.hide()
                             }
                         }
                     }
@@ -326,6 +277,15 @@ final class MenuBarSection {
         }
 
         rehideMonitor?.start()
+    }
+
+    private func shouldStartRehideTimer(on screen: NSScreen) -> Bool {
+        let location = NSEvent.mouseLocation
+        if let panel = iceBarPanel, panel.isVisible, panel.frame.insetBy(dx: -8, dy: -8).contains(location) {
+            return false
+        }
+        let cursorScreen = iceBarPanel?.screen ?? NSScreen.screenWithMouse ?? screen
+        return location.y < cursorScreen.visibleFrame.maxY || !cursorScreen.frame.contains(location)
     }
 
     /// Stops running checks to determine when to rehide the section.

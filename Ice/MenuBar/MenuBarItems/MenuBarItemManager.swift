@@ -111,6 +111,80 @@ final class MenuBarItemManager: ObservableObject {
     }
 
     /// The manager's menu bar item cache.
+    struct LayoutMoveFeedback {
+        let id = UUID()
+        let message: String
+        let isError: Bool
+    }
+
+    @Published private(set) var layoutMoveInProgress = false
+    @Published private(set) var layoutMoveFeedback: LayoutMoveFeedback?
+
+    func dismissLayoutMoveFeedback() {
+        guard !layoutMoveInProgress else { return }
+        layoutMoveFeedback = nil
+    }
+
+    func showFixedLayoutItemMessage() {
+        guard !layoutMoveInProgress else { return }
+        let message = String(localized: "Fixed system icons such as Control Center and the clock cannot be moved.")
+        if layoutMoveFeedback?.message != message {
+            layoutMoveFeedback = LayoutMoveFeedback(message: message, isError: true)
+        }
+    }
+
+    func moveFromLayout(_ item: MenuBarItem, destination: @escaping () -> MoveDestination?) {
+        guard !layoutMoveInProgress, !isMovingItem else { return }
+        guard item.isMovable else {
+            showFixedLayoutItemMessage()
+            return
+        }
+
+        layoutMoveInProgress = true
+        layoutMoveFeedback = LayoutMoveFeedback(message: String(localized: "Moving \(item.displayName)…"), isError: false)
+        Task {
+            defer { layoutMoveInProgress = false }
+            do {
+                let unresponsive: Bool
+                if #available(macOS 26.0, *), !item.hasRealWindowID {
+                    unresponsive = AXMenuBarItemProvider.shared.isUnresponsive(item.ownerPID)
+                } else {
+                    let ownerPID = item.ownerPID
+                    unresponsive = await Task.detached(priority: .userInitiated) {
+                        Bridging.responsivity(for: ownerPID) == .unresponsive
+                    }.value
+                }
+                if unresponsive {
+                    let message = String(localized: "\(item.displayName) isn’t responding. Reopen the app and try again.")
+                    layoutMoveFeedback = LayoutMoveFeedback(message: message, isError: true)
+                    return
+                }
+                guard let target = destination() else {
+                    layoutMoveFeedback = LayoutMoveFeedback(message: String(localized: "This section is unavailable. Refresh and try again."), isError: true)
+                    return
+                }
+                try await slowMove(item: item, to: target)
+                removeTempShownItemFromCache(with: item.info)
+                await cacheItemsIfNeeded(force: true)
+                await appState?.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases)
+                layoutMoveFeedback = LayoutMoveFeedback(message: String(localized: "Moved \(item.displayName)."), isError: false)
+            } catch {
+                Logger.itemManager.error("Layout move failed: \(error)")
+                await cacheItemsIfNeeded(force: true)
+                let eventError = error as? EventError
+                let message = switch eventError?.code {
+                case .notchSeparatesItems, .itemObscured, .placementRejected:
+                    eventError?.localizedDescription ?? error.localizedDescription
+                case .eventOperationTimeout, .frameCheckTimeout, .otherTimeout:
+                    String(localized: "Moving \(item.displayName) took too long. Refresh and try again.")
+                default:
+                    String(localized: "Couldn’t move \(item.displayName). Refresh and try again.")
+                }
+                layoutMoveFeedback = LayoutMoveFeedback(message: message, isError: true)
+            }
+        }
+    }
+
     @Published private(set) var itemCache = ItemCache()
 
     /// The most recent error encountered while caching menu bar items.
@@ -524,25 +598,53 @@ extension MenuBarItemManager {
             cache[section].append(item)
         }
 
-        // Fall back to the last observed neighbors when an item is absent from the live AX tree.
+        // Preserve relative order of collapsed/overflowed items across expand/collapse cycles,
+        // while keeping currently visible items ordered authoritatively by their live X position.
         for section in MenuBarSection.Name.allCases {
-            cache[section] = cache[section].sorted { lhs, rhs in
-                let x1 = lastVisibleAXPositions[lhs.windowID] ?? lhs.frame.minX
-                let x2 = lastVisibleAXPositions[rhs.windowID] ?? rhs.frame.minX
-                return x1 == x2 ? lhs.windowID < rhs.windowID : x1 < x2
-            }
-            let missing = Dictionary(retained[section, default: []].map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
             let prior = previous[section]
-            for (index, item) in prior.enumerated() {
-                guard let item = missing[item.windowID] else {
+            let priorIndex = Dictionary(uniqueKeysWithValues: prior.enumerated().map { ($0.element.windowID, $0.offset) })
+            let current = cache[section]
+
+            var orderedVisible = current.filter { !$0.isOverflowed && $0.axElement != nil }.sorted { lhs, rhs in
+                if lhs.frame.minX != rhs.frame.minX {
+                    return lhs.frame.minX < rhs.frame.minX
+                }
+                let lhsPrior = priorIndex[lhs.windowID] ?? Int.max
+                let rhsPrior = priorIndex[rhs.windowID] ?? Int.max
+                return lhsPrior == rhsPrior ? lhs.windowID < rhs.windowID : lhsPrior < rhsPrior
+            }
+
+            let overflowed = current.filter { $0.isOverflowed || $0.axElement == nil }
+            let stableOverflowed = Dictionary(
+                (overflowed + retained[section, default: []]).map { ($0.windowID, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+
+            // Reinsert items that already had a known slot in this section relative to visible neighbors.
+            for (index, priorItem) in prior.enumerated() {
+                guard let item = stableOverflowed[priorItem.windowID] else {
                     continue
                 }
                 let next = prior.dropFirst(index + 1).first { candidate in
-                    cache[section].contains { $0.windowID == candidate.windowID }
+                    orderedVisible.contains { $0.windowID == candidate.windowID }
                 }
-                let insertion = next.flatMap { candidate in cache[section].firstIndex { $0.windowID == candidate.windowID } }
-                cache[section].insert(item, at: insertion ?? cache[section].count)
+                let insertion = next.flatMap { candidate in
+                    orderedVisible.firstIndex { $0.windowID == candidate.windowID }
+                }
+                orderedVisible.insert(item, at: insertion ?? orderedVisible.count)
             }
+
+            // Append any brand-new overflowed items not seen in the prior snapshot deterministically.
+            let insertedIDs = Set(orderedVisible.map(\.windowID))
+            let newOverflowed = overflowed
+                .filter { !insertedIDs.contains($0.windowID) }
+                .sorted { lhs, rhs in
+                    let x1 = lastVisibleAXPositions[lhs.windowID] ?? lhs.frame.minX
+                    let x2 = lastVisibleAXPositions[rhs.windowID] ?? rhs.frame.minX
+                    return x1 == x2 ? lhs.windowID < rhs.windowID : x1 < x2
+                }
+            orderedVisible.append(contentsOf: newOverflowed)
+            cache[section] = orderedVisible
         }
         itemCache = cache
         lastCacheError = cache.allItems.isEmpty ? .noMenuBarItemsDetected : nil
@@ -1557,7 +1659,6 @@ extension MenuBarItemManager {
                 try await postAXClick(at: CGPoint(x: frame.midX, y: frame.midY), button: button, item: latest)
             }
 
-            applyAXItems(AXMenuBarItemProvider.shared.items)
             await appState.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases, on: axDisplay(for: current))
             if overflowDisplay != nil || originalStates != appState.menuBarManager.sections.map({ $0.controlItem.state }) {
                 try await waitForAXInterface(for: current, excluding: baseline)

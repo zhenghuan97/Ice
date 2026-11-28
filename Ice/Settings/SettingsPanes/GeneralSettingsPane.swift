@@ -236,6 +236,10 @@ struct GeneralSettingsPane: View {
                 Text("The Ice Bar is centered below the mouse pointer")
             case .iceIcon:
                 Text("The Ice Bar is centered below the Ice icon")
+            case .leftAligned:
+                Text("The Ice Bar stays at the left edge of the display")
+            case .rightAligned:
+                Text("The Ice Bar stays at the right edge of the display")
             }
         }
     }

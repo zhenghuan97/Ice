@@ -188,6 +188,7 @@ extension EventManager {
             return
         }
 
+        cancelPendingHover()
         if NSEvent.modifierFlags == .control {
             handleShowRightClickMenu()
         } else if
@@ -307,7 +308,6 @@ extension EventManager {
         guard
             let appState,
             appState.settingsManager.generalSettingsManager.showOnHover,
-            !appState.settingsManager.generalSettingsManager.useIceBar,
             isMouseInsideMenuBar
         else {
             return
@@ -390,12 +390,23 @@ extension EventManager {
             return
         }
 
-        // Make sure the "ShowOnHover" feature is enabled and not prevented.
-        guard
-            appState.settingsManager.generalSettingsManager.showOnHover,
-            !appState.isShowOnHoverPrevented
-        else {
+        // Make sure the "ShowOnHover" feature is enabled.
+        guard appState.settingsManager.generalSettingsManager.showOnHover else {
+            cancelPendingHover()
             return
+        }
+
+        if appState.isShowOnHoverPrevented {
+            if
+                appState.menuBarManager.sections.allSatisfy(\.isHidden),
+                !isMouseInsideMenuBar,
+                !isMouseInsideIceBar
+            {
+                appState.allowShowOnHover()
+            } else {
+                cancelPendingHover()
+                return
+            }
         }
 
         // Only continue if we have a hidden section (we should).
@@ -460,12 +471,24 @@ extension EventManager {
             let appState,
             !isAXInteractionActive,
             appState.settingsManager.generalSettingsManager.showOnHover,
-            !appState.isShowOnHoverPrevented,
             let section = appState.menuBarManager.section(withName: .hidden),
             !isMouseInsideNativeOverflowButton
         else {
             cancelPendingHover()
             return
+        }
+
+        if appState.isShowOnHoverPrevented {
+            if
+                appState.menuBarManager.sections.allSatisfy(\.isHidden),
+                !isMouseInsideMenuBar,
+                !isMouseInsideIceBar
+            {
+                appState.allowShowOnHover()
+            } else {
+                cancelPendingHover()
+                return
+            }
         }
 
         let shouldShow = section.isHidden
@@ -539,9 +562,17 @@ extension EventManager {
         let averageDelta = (event.scrollingDeltaX + event.scrollingDeltaY) / 2
 
         if averageDelta > 5 {
+            cancelPendingHover()
             hiddenSection.show()
+            if appState.settingsManager.generalSettingsManager.showOnHover {
+                appState.preventShowOnHover()
+            }
         } else if averageDelta < -5 {
+            cancelPendingHover()
             hiddenSection.hide()
+            if appState.settingsManager.generalSettingsManager.showOnHover {
+                appState.preventShowOnHover()
+            }
         }
     }
 }

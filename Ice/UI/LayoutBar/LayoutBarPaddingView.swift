@@ -10,6 +10,16 @@ import Combine
 final class LayoutBarPaddingView: NSView {
     private let container: LayoutBarContainer
 
+    private lazy var insertionMarker: CALayer = {
+        let marker = CALayer()
+        marker.backgroundColor = NSColor.controlAccentColor.cgColor
+        marker.cornerRadius = 1.5
+        marker.isHidden = true
+        wantsLayer = true
+        layer?.addSublayer(marker)
+        return marker
+    }()
+
     var onTargetChange: ((Bool) -> Void)?
 
     /// The section whose items are represented.
@@ -71,27 +81,56 @@ final class LayoutBarPaddingView: NSView {
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let operation = container.updateArrangedViewsForDrag(with: sender, phase: .entered)
         onTargetChange?(operation == .move)
+        updateInsertionMarker(for: sender)
         return operation
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
         onTargetChange?(false)
+        hideInsertionMarker()
         if let sender {
             container.updateArrangedViewsForDrag(with: sender, phase: .exited)
         }
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        container.updateArrangedViewsForDrag(with: sender, phase: .updated)
+        let operation = container.updateArrangedViewsForDrag(with: sender, phase: .updated)
+        updateInsertionMarker(for: sender)
+        return operation
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
         onTargetChange?(false)
+        hideInsertionMarker()
         container.updateArrangedViewsForDrag(with: sender, phase: .ended)
+    }
+
+    private func hideInsertionMarker() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        insertionMarker.isHidden = true
+        CATransaction.commit()
+    }
+
+    private func updateInsertionMarker(for sender: NSDraggingInfo) {
+        guard let x = container.insertionMarkerX(for: sender) else {
+            hideInsertionMarker()
+            return
+        }
+        let rawX = convert(CGPoint(x: x, y: 0), from: container).x
+        let lowerBound: CGFloat = 4
+        let upperBound = max(lowerBound, bounds.width - 4)
+        let targetX = rawX.clamped(to: lowerBound...upperBound)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        insertionMarker.frame = CGRect(x: targetX - 1.5, y: bounds.midY - 15, width: 3, height: 30)
+        insertionMarker.isHidden = false
+        CATransaction.commit()
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         onTargetChange?(false)
+        hideInsertionMarker()
         defer {
             DispatchQueue.main.async {
                 self.container.canSetArrangedViews = true
