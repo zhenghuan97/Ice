@@ -1407,8 +1407,11 @@ extension MenuBarItemManager {
             (section, section.controlItem.state, section.controlItem.isVisible, section.pauseRehideChecksForAXInteraction())
         }
         let displayIDs = NSScreen.screens.map(\.displayID)
-        let initiallyExpanded = Set(displayIDs.filter { AXMenuBarItemProvider.shared.expandedOverflowFrame(on: $0) != nil })
-        let displaysToRestore = displayIDs.filter { !initiallyExpanded.contains($0) }
+        let provider = AXMenuBarItemProvider.shared
+        let initiallyExpanded = await provider.expandedOverflowFrames()
+        let displaysToRestore = displayIDs.map(CGDisplayBounds).filter { bounds in
+            !initiallyExpanded.contains(where: bounds.contains)
+        }
         defer {
             for (section, _, _, wasMonitoring) in sections where wasMonitoring {
                 section.resumeRehideChecksForAXInteraction()
@@ -1439,12 +1442,13 @@ extension MenuBarItemManager {
         }
         // The spacer can reflow the native overflow button after the drop.
         try? await Task.sleep(for: .milliseconds(180))
-        for displayID in displaysToRestore {
-            closeAXOverflow(on: displayID)
-        }
-        try? await Task.sleep(for: .milliseconds(140))
-        for displayID in displaysToRestore {
-            closeAXOverflow(on: displayID)
+        for delay in [0, 140] {
+            if delay > 0 {
+                try? await Task.sleep(for: .milliseconds(delay))
+            }
+            for frame in await provider.expandedOverflowFrames() where displaysToRestore.contains(where: { $0.contains(frame) }) {
+                closeAXOverflow(at: frame)
+            }
         }
         await cacheAXItems(force: false)
         try result.get()
@@ -1526,11 +1530,8 @@ extension MenuBarItemManager {
         throw EventError(code: .itemObscured, item: item)
     }
 
-    private func closeAXOverflow(on displayID: CGDirectDisplayID) {
-        guard
-            let frame = AXMenuBarItemProvider.shared.expandedOverflowFrame(on: displayID),
-            let source = CGEventSource(stateID: .hidSystemState)
-        else {
+    private func closeAXOverflow(at frame: CGRect) {
+        guard let source = CGEventSource(stateID: .hidSystemState) else {
             return
         }
         let point = CGPoint(x: frame.midX, y: frame.midY)
@@ -1562,14 +1563,21 @@ extension MenuBarItemManager {
                 throw EventError(code: .invalidItem, item: item)
             }
 
-            let baseline = Set(WindowInfo.getOnScreenWindows().map(\.windowID))
+            let baseline = await Task.detached(priority: .userInitiated) {
+                Set(WindowInfo.getOnScreenWindows().map(\.windowID))
+            }.value
             let pressed = if button == .left {
                 await AXMenuBarItemProvider.shared.press(current)
             } else {
                 false
             }
             // An application can return an AX error after it has already opened its menu.
-            if !pressed && (button != .left || !hasNewAXInterface(for: current, excluding: baseline)) {
+            let openedInterface = if !pressed && button == .left {
+                await hasNewAXInterface(for: current, excluding: baseline)
+            } else {
+                false
+            }
+            if !pressed && !openedInterface {
                 await cacheAXItems(force: false)
                 guard
                     let latest = currentAXItem(matching: current),
@@ -1590,28 +1598,30 @@ extension MenuBarItemManager {
         }
     }
 
-    private func hasNewAXInterface(for item: MenuBarItem, excluding baseline: Set<CGWindowID>) -> Bool {
-        WindowInfo.getOnScreenWindows().contains { window in
-            guard !baseline.contains(window.windowID) else {
-                return false
+    private func hasNewAXInterface(for item: MenuBarItem, excluding baseline: Set<CGWindowID>) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            WindowInfo.getOnScreenWindows().contains { window in
+                guard !baseline.contains(window.windowID) else {
+                    return false
+                }
+                if window.layer == CGWindowLevelForKey(.popUpMenuWindow) {
+                    return true
+                }
+                if window.layer < CGWindowLevelForKey(.floatingWindow) {
+                    return false
+                }
+                return window.ownerPID == item.ownerPID ||
+                    (item.owningApplication?.bundleIdentifier == "com.apple.MenuBarAgent" &&
+                    window.owningApplication?.bundleIdentifier == "com.apple.controlcenter")
             }
-            if window.layer == CGWindowLevelForKey(.popUpMenuWindow) {
-                return true
-            }
-            if window.layer < CGWindowLevelForKey(.floatingWindow) {
-                return false
-            }
-            return window.ownerPID == item.ownerPID ||
-                (item.owningApplication?.bundleIdentifier == "com.apple.MenuBarAgent" &&
-                window.owningApplication?.bundleIdentifier == "com.apple.controlcenter")
-        }
+        }.value
     }
 
     private func waitForAXInterface(for item: MenuBarItem, excluding baseline: Set<CGWindowID>) async throws {
         try await Task.sleep(for: .milliseconds(200))
         // Keep the revealed item available while the popup tracks the click.
         for _ in 0..<150 {
-            guard hasNewAXInterface(for: item, excluding: baseline) else {
+            guard await hasNewAXInterface(for: item, excluding: baseline) else {
                 return
             }
             try await Task.sleep(for: .milliseconds(200))

@@ -16,7 +16,8 @@ final class EventManager {
     private var cancellables = Set<AnyCancellable>()
     private var hoverTask: Task<Void, Never>?
     private var pendingHoverAction: Bool?
-    private var applicationMenuHitTest: (display: CGDirectDisplayID, owner: pid_t?, expires: Date, frame: CGRect?)?
+    private var menuBarWindowFrames = [CGDirectDisplayID: (frame: CGRect?, expires: Date)]()
+    private var menuBarWindowRefreshes = Set<CGDirectDisplayID>()
 
     private var isAXInteractionActive: Bool {
         if #available(macOS 26.0, *) {
@@ -254,13 +255,16 @@ extension EventManager {
             }
 
             // Get the window that the user has clicked into.
-            guard
-                let mouseLocation = MouseCursor.locationCoreGraphics,
-                let windowUnderMouse = WindowInfo.getOnScreenWindows(excludeDesktopWindows: false)
-                    .filter({ $0.layer < CGWindowLevelForKey(.cursorWindow) })
-                    .first(where: { $0.frame.contains(mouseLocation) && $0.title?.isEmpty == false }),
-                let owningApplication = windowUnderMouse.owningApplication
-            else {
+            guard let mouseLocation = MouseCursor.locationCoreGraphics else {
+                return
+            }
+            let windowUnderMouse = await Task.detached(priority: .userInitiated) {
+                WindowInfo.getOnScreenWindows(excludeDesktopWindows: false).first {
+                    $0.layer < CGWindowLevelForKey(.cursorWindow) &&
+                        $0.frame.contains(mouseLocation) && $0.title?.isEmpty == false
+                }
+            }.value
+            guard !isAXInteractionActive, let owningApplication = windowUnderMouse?.owningApplication else {
                 return
             }
 
@@ -557,12 +561,13 @@ extension EventManager {
             return false
         }
         if appState.menuBarManager.isMenuBarHiddenBySystem || appState.isActiveSpaceFullscreen {
-            if
-                let mouseLocation = MouseCursor.locationCoreGraphics,
-                let menuBarWindow = WindowInfo.getMenuBarWindow(for: screen.displayID)
-            {
-                return menuBarWindow.frame.contains(mouseLocation)
+            guard let mouseLocation = MouseCursor.locationCoreGraphics else {
+                return false
             }
+            if #available(macOS 26.0, *) {
+                return cachedMenuBarWindowFrame(for: screen.displayID)?.contains(mouseLocation) == true
+            }
+            return WindowInfo.getMenuBarWindow(for: screen.displayID)?.frame.contains(mouseLocation) == true
         } else if let mouseLocation = MouseCursor.locationAppKit {
             if #available(macOS 26.0, *) {
                 guard mouseLocation.x >= screen.frame.minX, mouseLocation.x < screen.frame.maxX else {
@@ -572,6 +577,21 @@ extension EventManager {
             return mouseLocation.y > screen.visibleFrame.maxY && mouseLocation.y <= screen.frame.maxY
         }
         return false
+    }
+
+    @available(macOS 26.0, *)
+    private func cachedMenuBarWindowFrame(for displayID: CGDirectDisplayID) -> CGRect? {
+        let cached = menuBarWindowFrames[displayID]
+        if cached?.expires ?? .distantPast <= .now, menuBarWindowRefreshes.insert(displayID).inserted {
+            Task {
+                let frame = await Task.detached(priority: .userInitiated) {
+                    WindowInfo.getMenuBarWindow(for: displayID)?.frame
+                }.value
+                menuBarWindowFrames[displayID] = (frame, .now.addingTimeInterval(0.12))
+                menuBarWindowRefreshes.remove(displayID)
+            }
+        }
+        return cached?.frame
     }
 
     /// A Boolean value that indicates whether the mouse pointer is within
@@ -584,20 +604,10 @@ extension EventManager {
         else {
             return false
         }
-        let display = screen.displayID
-        let frame: CGRect?
-        if #available(macOS 26.0, *) {
-            let owner = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier
-            if let hit = applicationMenuHitTest, hit.display == display, hit.owner == owner, hit.expires > .now {
-                frame = hit.frame
-            } else {
-                frame = appState.menuBarManager.getApplicationMenuFrame(for: display)
-                applicationMenuHitTest = (display, owner, .now.addingTimeInterval(0.15), frame)
+        guard var applicationMenuFrame = appState.menuBarManager.getApplicationMenuFrame(for: screen.displayID) else {
+            if #available(macOS 26.0, *), let notch = screen.frameOfNotch {
+                return mouseLocation.x < notch.minX
             }
-        } else {
-            frame = appState.menuBarManager.getApplicationMenuFrame(for: display)
-        }
-        guard var applicationMenuFrame = frame else {
             return false
         }
         applicationMenuFrame.size.width += applicationMenuFrame.origin.x - screen.frame.origin.x

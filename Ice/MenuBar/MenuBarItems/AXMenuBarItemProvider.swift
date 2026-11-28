@@ -67,6 +67,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
     }
 
     /// Only this queue accesses the application cache and assigns compatibility IDs.
+    private let queryQueue = DispatchQueue(label: "Ice.AXMenuBarQueries", qos: .userInitiated)
     private let queue = DispatchQueue(label: "Ice.AXMenuBarItemProvider", qos: .userInitiated)
     private var applications = Set<Application>()
     private var menuBarHosts = Set<Application>()
@@ -82,7 +83,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         let occurrence: Int
     }
 
-    private let latest = OSAllocatedUnfairLock(initialState: (items: [MenuBarItem](), overflowButtons: [OverflowButton]()))
+    private let latest = OSAllocatedUnfairLock(initialState: (items: [MenuBarItem](), overflowButtons: [OverflowButton](), imageFrames: [CGWindowID: CGRect](), unresponsivePIDs: Set<pid_t>()))
 
     var items: [MenuBarItem] {
         latest.withLock { $0.items }
@@ -92,6 +93,10 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         latest.withLock { $0.overflowButtons.map(\.frame) }
     }
 
+    func isUnresponsive(_ pid: pid_t) -> Bool {
+        latest.withLock { $0.unresponsivePIDs.contains(pid) }
+    }
+
     func overflowButton(on displayID: CGDirectDisplayID) -> OverflowButton? {
         let bounds = CGDisplayBounds(displayID)
         return latest.withLock { snapshot in
@@ -99,49 +104,52 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         }
     }
 
-    func expandedOverflowFrame(on displayID: CGDirectDisplayID) -> CGRect? {
-        guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Self.menuBarAgent).first else {
-            return nil
+    func expandedOverflowFrames() async -> [CGRect] {
+        await withCheckedContinuation { continuation in
+            queryQueue.async {
+                let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Self.menuBarAgent).first
+                let frames = agent.map { app in
+                    let application = Application(pid: app.processIdentifier, bundleIdentifier: Self.menuBarAgent, launchDate: app.launchDate)
+                    return Self.scan(application, onlyOverflow: true).overflowButtons.filter { $0.isExpanded == true }.map(\.frame)
+                }
+                continuation.resume(returning: frames ?? [])
+            }
         }
-        let application = Application(pid: agent.processIdentifier, bundleIdentifier: Self.menuBarAgent, launchDate: agent.launchDate)
-        let bounds = CGDisplayBounds(displayID)
-        return Self.scan(application).overflowButtons.first { $0.isExpanded == true && bounds.contains($0.frame) }?.frame
     }
 
-    /// These frames identify items whose pixels are not shared with overflow controls or their neighbors.
-    func imageCaptureFrames() -> [CGWindowID: CGRect] {
-        let snapshot = latest.withLock { $0 }
-        let buttons = snapshot.overflowButtons.map { $0.frame.insetBy(dx: -2, dy: -2) }
-        let visible = snapshot.items.filter { !$0.isOverflowed && !$0.frame.isEmpty }
-        var frames = [CGWindowID: CGRect]()
-        for item in visible {
-            let frame = item.frame
-            if buttons.contains(where: { $0.intersects(frame) }) {
-                continue
-            }
-            let isObscured = visible.contains { neighbor in
-                neighbor.windowID != item.windowID && neighbor.frame.minX >= frame.minX &&
-                    neighbor.frame.intersects(frame)
-            }
-            if !isObscured {
-                frames[item.windowID] = frame
+    func applicationMenuFrame(at origin: CGPoint) async -> CGRect? {
+        await withCheckedContinuation { continuation in
+            queryQueue.async {
+                let system = AXUIElementCreateSystemWide()
+                AXUIElementSetMessagingTimeout(system, 0.1)
+                var hit: AXUIElement?
+                guard
+                    AXUIElementCopyElementAtPosition(system, Float(origin.x), Float(origin.y), &hit) == .success,
+                    let hit,
+                    Self.attribute(hit, kAXRoleAttribute) as? String == kAXMenuBarRole,
+                    let children = Self.attribute(hit, kAXChildrenAttribute) as? [AXUIElement]
+                else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let frame = children.reduce(CGRect.null) { frame, child in
+                    guard Self.attribute(child, kAXEnabledAttribute) as? Bool == true, let childFrame = Self.frame(of: child) else {
+                        return frame
+                    }
+                    return frame.union(childFrame)
+                }
+                continuation.resume(returning: frame.isEmpty ? nil : frame)
             }
         }
-        return frames
+    }
+
+    /// Frames safe for complete icon crops, computed together with the AX snapshot.
+    func imageCaptureFrames() -> [CGWindowID: CGRect] {
+        latest.withLock { $0.imageFrames }
     }
 
     @MainActor
     func refresh(force: Bool, controls: [AXMenuBarItemSnapshot]) async -> [MenuBarItem] {
-        let candidates = NSWorkspace.shared.runningApplications.compactMap { app -> Application? in
-            let bundleIdentifier = app.bundleIdentifier
-            guard
-                !controls.isEmpty || app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-                app.activationPolicy != .prohibited || bundleIdentifier.map(Self.systemHosts.contains) == true
-            else {
-                return nil
-            }
-            return Application(pid: app.processIdentifier, bundleIdentifier: bundleIdentifier, launchDate: app.launchDate)
-        }
         let displays = NSScreen.screens.map { screen in
             let bounds = CGDisplayBounds(screen.displayID)
             let notch = screen.frameOfNotch.map {
@@ -152,8 +160,21 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
 
         return await withCheckedContinuation { continuation in
             queue.async {
+                let candidates = NSWorkspace.shared.runningApplications.compactMap { app -> Application? in
+                    let bundleIdentifier = app.bundleIdentifier
+                    guard
+                        !controls.isEmpty || app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                        app.activationPolicy != .prohibited || bundleIdentifier.map(Self.systemHosts.contains) == true
+                    else {
+                        return nil
+                    }
+                    return Application(pid: app.processIdentifier, bundleIdentifier: bundleIdentifier, launchDate: app.launchDate)
+                }
                 let snapshot = self.scan(candidates: candidates, controls: controls, displays: displays, force: force)
-                self.latest.withLock { $0 = snapshot }
+                let imageFrames = Self.imageCaptureFrames(in: snapshot.items, buttons: snapshot.overflowButtons, displays: displays)
+                let pids = Set(snapshot.items.map(\.ownerPID))
+                let unresponsive = pids.filter { Bridging.responsivity(for: $0) == .unresponsive }
+                self.latest.withLock { $0 = (snapshot.items, snapshot.overflowButtons, imageFrames, unresponsive) }
                 continuation.resume(returning: snapshot.items)
             }
         }
@@ -330,6 +351,29 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         return (items, overflowButtons)
     }
 
+    private static func imageCaptureFrames(in items: [MenuBarItem], buttons: [OverflowButton], displays: [Display]) -> [CGWindowID: CGRect] {
+        let excluded = buttons.map { $0.frame.insetBy(dx: -3, dy: -2) }
+        let visible = items.filter { !$0.isOverflowed && !$0.frame.isEmpty }
+        var frames = [CGWindowID: CGRect]()
+        for item in visible {
+            let frame = item.frame
+            guard
+                frame.width >= 12,
+                let display = displays.first(where: { $0.bounds.contains(frame) }),
+                display.notch.map({ frame.minX >= $0.maxX + 2 }) ?? true,
+                !excluded.contains(where: { $0.intersects(frame) })
+            else {
+                continue
+            }
+            if !visible.contains(where: {
+                $0.windowID != item.windowID && $0.frame.minX >= frame.minX && $0.frame.intersects(frame)
+            }) {
+                frames[item.windowID] = frame
+            }
+        }
+        return frames
+    }
+
     private static func isHitTestable(_ snapshot: AXMenuBarItemSnapshot, using systemWide: AXUIElement) -> Bool {
         var hit: AXUIElement?
         guard
@@ -342,7 +386,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         return CFEqual(element, hit)
     }
 
-    private static func scan(_ application: Application) -> Scan {
+    private static func scan(_ application: Application, onlyOverflow: Bool = false) -> Scan {
         let app = AXUIElementCreateApplication(application.pid)
         AXUIElementSetMessagingTimeout(app, 0.2)
         guard let rawRoot = attribute(app, kAXExtrasMenuBarAttribute), CFGetTypeID(rawRoot) == AXUIElementGetTypeID() else {
@@ -354,7 +398,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         func visit(_ element: AXUIElement, depth: Int) {
             let role = attribute(element, kAXRoleAttribute) as? String
             switch role {
-            case kAXMenuBarItemRole:
+            case kAXMenuBarItemRole where !onlyOverflow:
                 result.items.append(
                     AXMenuBarItemSnapshot(
                         element: element,

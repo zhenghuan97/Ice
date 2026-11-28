@@ -89,19 +89,17 @@ final class MenuBarItemImageCache: ObservableObject {
                     .dropFirst()
                     .removeDuplicates()
                     .debounce(for: 0.25, scheduler: DispatchQueue.main)
-                    .sink { [weak self, weak appState] cache in
+                    .sink { [weak self] cache in
                         guard
                             let self,
-                            let appState,
                             cache.allItems.contains(where: {
                                 !$0.hasRealWindowID && !$0.isOverflowed && !self.realAXImages.contains($0.info)
-                            }),
-                            ScreenCapture.cachedCheckPermissions()
+                            })
                         else {
                             return
                         }
                         Task {
-                            await self.updateAXImages(appState: appState)
+                            await self.updateCache()
                         }
                     }
                     .store(in: &c)
@@ -248,56 +246,84 @@ final class MenuBarItemImageCache: ObservableObject {
         let task = Task {
             defer { axUpdate = nil }
             let provider = AXMenuBarItemProvider.shared
+            await appState.itemManager.cacheItemsIfNeeded()
             let capturedFrames = provider.imageCaptureFrames()
+            let capturedOverflowButtons = provider.overflowButtonFrames
             let scale = screen.backingScaleFactor
-            let capture = if ScreenCapture.cachedCheckPermissions() {
-                await ScreenCapture.captureMenuBarAgentImage(for: displayID)
-            } else {
-                nil as ScreenCapture.WindowCapture?
-            }
+            let capture = await Task.detached(priority: .utility) {
+                guard ScreenCapture.cachedCheckPermissions() else {
+                    return nil as ScreenCapture.WindowCapture?
+                }
+                return await ScreenCapture.captureMenuBarAgentImage(for: displayID)
+            }.value
 
+            if capture != nil {
+                await appState.itemManager.cacheItemsIfNeeded()
+            }
             let currentItems = appState.itemManager.itemCache.allItems.filter { !$0.hasRealWindowID }
             let currentFrames = provider.imageCaptureFrames()
+            let overflowStayedInPlace = capturedOverflowButtons == provider.overflowButtonFrames
             let activeKeys = Set(currentItems.map(\.info))
             var updated = images.filter { activeKeys.contains($0.key) }
             axImageScales = axImageScales.filter { activeKeys.contains($0.key) }
             realAXImages.formIntersection(activeKeys)
 
-            for item in currentItems {
-                if
-                    let capture,
-                    let frame = item.axFrame,
-                    !item.isOverflowed,
-                    frame == capturedFrames[item.windowID],
-                    frame == currentFrames[item.windowID],
-                    let image = capture.crop(to: frame),
-                    !image.isTransparent()
-                {
-                    updated[item.info] = image
-                    axImageScales[item.info] = capture.scale
-                    realAXImages.insert(item.info)
-                } else if
-                    !realAXImages.contains(item.info),
-                    updated[item.info] == nil || axImageScales[item.info] != scale,
-                    let image = applicationIcon(for: item, scale: scale)
-                {
-                    updated[item.info] = image
-                    axImageScales[item.info] = scale
+            let existingImages = updated
+            let existingScales = axImageScales
+            let historical = realAXImages
+            let results = await Task.detached(priority: .utility) {
+                var results = [MenuBarItemInfo: (image: CGImage, scale: CGFloat, isReal: Bool)]()
+                for item in currentItems {
+                    if
+                        overflowStayedInPlace, let capture, let frame = item.axFrame,
+                        frame == capturedFrames[item.windowID],
+                        frame == currentFrames[item.windowID],
+                        let image = Self.completeMenuBarImage(in: capture, at: frame)
+                    {
+                        results[item.info] = (image, capture.scale, true)
+                    } else if
+                        !historical.contains(item.info),
+                        existingImages[item.info] == nil || existingScales[item.info] != scale,
+                        let image = Self.applicationIcon(for: item, scale: scale)
+                    {
+                        results[item.info] = (image, scale, false)
+                    }
+                }
+                return results
+            }.value
+            for (key, result) in results {
+                updated[key] = result.image
+                axImageScales[key] = result.scale
+                if result.isReal {
+                    realAXImages.insert(key)
                 }
             }
 
             self.screen = screen
-            menuBarHeight = capture?.windowFrame.height ?? screen.getMenuBarHeight() ?? NSStatusBar.system.thickness
+            menuBarHeight = capture?.windowFrame.height ?? (screen.safeAreaInsets.top > 0 ? screen.safeAreaInsets.top : nil) ?? NSStatusBar.system.thickness
             images = updated
         }
         axUpdate = task
         await task.value
     }
 
-    @MainActor
-    private func applicationIcon(for item: MenuBarItem, scale: CGFloat) -> CGImage? {
+    private static func completeMenuBarImage(in capture: ScreenCapture.WindowCapture, at frame: CGRect) -> CGImage? {
+        let pixel = 1 / capture.scale
+        guard
+            capture.windowFrame.insetBy(dx: -pixel, dy: -pixel).contains(frame),
+            let image = capture.crop(to: frame),
+            let ink = image.trimmingTransparentPixels(maxAlpha: 0.18),
+            CGFloat(ink.width) * pixel >= max(5, frame.width / 4),
+            CGFloat(ink.height) * pixel >= 5
+        else {
+            return nil
+        }
+        return image
+    }
+
+    private static func applicationIcon(for item: MenuBarItem, scale: CGFloat) -> CGImage? {
         let icon = item.owningApplication?.icon ??
-            NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: item.displayName)
+            NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: nil)
         let side = Int((20 * scale).rounded())
         guard
             let icon,

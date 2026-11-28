@@ -4,6 +4,7 @@
 //
 
 import Cocoa
+import os
 import ScreenCaptureKit
 
 /// A namespace for screen capture operations.
@@ -65,20 +66,16 @@ enum ScreenCapture {
     /// Subsequent calls either return the cached value, or recompute the permissions state before caching
     /// and returning it.
     static func cachedCheckPermissions(reset: Bool = false) -> Bool {
-        enum Context {
-            static var lastCheckResult: Bool?
+        if !reset, let previous = permissionCache.withLock({ $0 }) {
+            return previous
         }
 
-        if !reset {
-            if let lastCheckResult = Context.lastCheckResult {
-                return lastCheckResult
-            }
-        }
-
-        let realResult = checkPermissions()
-        Context.lastCheckResult = realResult
-        return realResult
+        let result = checkPermissions()
+        permissionCache.withLock { $0 = result }
+        return result
     }
+
+    private static let permissionCache = OSAllocatedUnfairLock<Bool?>(initialState: nil)
 
     /// Requests screen capture permissions.
     static func requestPermissions() {
@@ -214,6 +211,7 @@ enum ScreenCapture {
         for (index, windowID) in windowIDs.enumerated() {
             pointer[index] = UnsafeRawPointer(bitPattern: UInt(windowID))
         }
+        defer { pointer.deallocate() }
         guard let windowArray = CFArrayCreate(kCFAllocatorDefault, pointer, windowIDs.count, nil) else {
             return nil
         }

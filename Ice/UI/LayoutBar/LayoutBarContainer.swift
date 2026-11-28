@@ -62,6 +62,7 @@ final class LayoutBarContainer: NSView {
     }
 
     private var cancellables = Set<AnyCancellable>()
+    private var hasPendingImageLayout = false
 
     /// Creates a container view with the given app state, section, and spacing.
     ///
@@ -104,12 +105,29 @@ final class LayoutBarContainer: NSView {
                     guard let self else {
                         return
                     }
-                    layoutArrangedViews()
+                    if arrangedViews.contains(where: { $0.item.hasRealWindowID }) {
+                        layoutArrangedViews()
+                    }
                 }
                 .store(in: &c)
         }
 
         cancellables = c
+    }
+
+    func itemImageSizeDidChange() {
+        guard !hasPendingImageLayout else {
+            return
+        }
+        hasPendingImageLayout = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                return
+            }
+            hasPendingImageLayout = false
+            shouldAnimateNextLayoutPass = false
+            layoutArrangedViews()
+        }
     }
 
     /// Performs layout of the container's arranged views.
@@ -202,7 +220,9 @@ final class LayoutBarContainer: NSView {
                 newViews.append(view)
             }
         }
-        arrangedViews = newViews
+        if newViews != arrangedViews {
+            arrangedViews = newViews
+        }
     }
 
     /// Updates the positions of the container's arranged views using the

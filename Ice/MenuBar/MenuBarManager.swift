@@ -27,6 +27,8 @@ final class MenuBarManager: ObservableObject {
 
     /// Storage for internal observers.
     private var wallpaperColorTask: Task<Void, Never>?
+    private var applicationMenuFrames = [CGDirectDisplayID: (owner: pid_t?, frame: CGRect?, expires: Date)]()
+    private var applicationMenuRefreshes = Set<CGDirectDisplayID>()
 
     private var cancellables = Set<AnyCancellable>()
 
@@ -284,25 +286,23 @@ final class MenuBarManager: ObservableObject {
     private func updateWallpaperAverageColor(for displayID: CGDirectDisplayID) {
         wallpaperColorTask?.cancel()
         wallpaperColorTask = Task { [weak self] in
-            let capture = await ScreenCapture.captureWallpaperStrip(for: displayID)
-            guard let self, !Task.isCancelled, appState?.settingsWindow?.screen?.displayID == displayID else {
-                return
-            }
-            if let capture {
+            let info = await Task.detached(priority: .utility) {
+                guard let capture = await ScreenCapture.captureWallpaperStrip(for: displayID) else {
+                    return nil as MenuBarAverageColorInfo?
+                }
                 var sample = capture.windowFrame
                 sample.origin.x = sample.maxX - sample.width / 4
                 sample.size.width /= 4
                 sample.size.height = 1
-                if let color = capture.crop(to: sample)?.averageColor(makeOpaque: true) {
-                    let info = MenuBarAverageColorInfo(color: color, source: .desktopWallpaper)
-                    if info != averageColorInfo {
-                        averageColorInfo = info
-                    }
-                    return
+                return capture.crop(to: sample)?.averageColor(makeOpaque: true).map {
+                    MenuBarAverageColorInfo(color: $0, source: .desktopWallpaper)
                 }
+            }.value
+            guard let self, !Task.isCancelled, appState?.settingsWindow?.screen?.displayID == displayID else {
+                return
             }
-            if averageColorInfo != nil {
-                averageColorInfo = nil
+            if averageColorInfo != info {
+                averageColorInfo = info
             }
         }
     }
@@ -349,6 +349,9 @@ final class MenuBarManager: ObservableObject {
 
     /// Returns the frame of the application menu for the given display.
     func getApplicationMenuFrame(for displayID: CGDirectDisplayID) -> CGRect? {
+        if #available(macOS 26.0, *) {
+            return cachedApplicationMenuFrame(for: displayID)
+        }
         let displayBounds = CGDisplayBounds(displayID)
 
         guard
@@ -382,6 +385,31 @@ final class MenuBarManager: ObservableObject {
         }
 
         return applicationMenuFrame
+    }
+
+    @available(macOS 26.0, *)
+    private func cachedApplicationMenuFrame(for displayID: CGDirectDisplayID) -> CGRect? {
+        let owner = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier
+        let cached = applicationMenuFrames[displayID]
+        if
+            cached?.owner != owner || cached?.expires ?? .distantPast <= .now,
+            applicationMenuRefreshes.insert(displayID).inserted
+        {
+            let origin = CGDisplayBounds(displayID).origin
+            Task {
+                defer { applicationMenuRefreshes.remove(displayID) }
+                var frame = await AXMenuBarItemProvider.shared.applicationMenuFrame(at: origin)
+                if
+                    displayID != NSScreen.main?.displayID,
+                    let leftArea = NSScreen.screens.first(where: \.hasNotch)?.auxiliaryTopLeftArea,
+                    let width = frame?.width, width >= leftArea.maxX
+                {
+                    frame = nil
+                }
+                applicationMenuFrames[displayID] = (owner, frame, .now.addingTimeInterval(0.25))
+            }
+        }
+        return cached?.owner == owner ? cached?.frame : nil
     }
 
     /// Shows the right-click menu.

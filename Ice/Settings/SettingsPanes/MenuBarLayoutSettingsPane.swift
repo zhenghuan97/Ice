@@ -8,18 +8,29 @@ import SwiftUI
 struct MenuBarLayoutSettingsPane: View {
     @EnvironmentObject var appState: AppState
 
-    @State private var hasScreenRecordingPermission = ScreenCapture.cachedCheckPermissions()
+    @State private var hasScreenRecordingPermission = true
+    @State private var permissionRefresh = UUID()
 
     var body: some View {
-        if !hasScreenRecordingPermission {
-            missingScreenRecordingPermission
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    hasScreenRecordingPermission = ScreenCapture.cachedCheckPermissions(reset: true)
-                }
-        } else if appState.menuBarManager.isMenuBarHiddenBySystemUserDefaults {
-            cannotArrange
-        } else {
-            LayoutContent(manager: appState.itemManager)
+        Group {
+            if !hasScreenRecordingPermission {
+                missingScreenRecordingPermission
+            } else if appState.menuBarManager.isMenuBarHiddenBySystemUserDefaults {
+                cannotArrange
+            } else {
+                LayoutContent(manager: appState.itemManager)
+            }
+        }
+        .task(id: permissionRefresh) {
+            let granted = await Task.detached(priority: .utility) {
+                ScreenCapture.cachedCheckPermissions(reset: true)
+            }.value
+            if !Task.isCancelled {
+                hasScreenRecordingPermission = granted
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            permissionRefresh = UUID()
         }
     }
 

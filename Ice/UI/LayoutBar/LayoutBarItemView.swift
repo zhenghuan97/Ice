@@ -40,7 +40,11 @@ final class LayoutBarItemView: NSView {
     private var image: NSImage? {
         didSet {
             if let image, !item.hasRealWindowID {
-                setFrameSize(CGSize(width: max(24, image.size.width) + lockBadgeWidth, height: max(22, image.size.height)))
+                let size = CGSize(width: max(24, image.size.width) + lockBadgeWidth, height: max(22, image.size.height))
+                if frame.size != size {
+                    setFrameSize(size)
+                    (superview as? LayoutBarContainer)?.itemImageSizeDidChange()
+                }
             } else if
                 let image,
                 let screen = appState?.imageCache.screen
@@ -81,9 +85,7 @@ final class LayoutBarItemView: NSView {
         // set the frame to the full item frame size; the image will be centered when displayed
         super.init(frame: CGRect(origin: .zero, size: item.frame.size))
         if !item.hasRealWindowID {
-            let icon = item.owningApplication?.icon ??
-                NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: item.displayName)
-            image = icon?.resized(to: CGSize(width: 20, height: 20))
+            setFrameSize(CGSize(width: 24 + lockBadgeWidth, height: 22))
             setAccessibilityElement(true)
             setAccessibilityLabel(item.displayName)
         }
@@ -136,6 +138,13 @@ final class LayoutBarItemView: NSView {
         return alert
     }
 
+    private var isUnresponsive: Bool {
+        if #available(macOS 26.0, *), !item.hasRealWindowID {
+            return AXMenuBarItemProvider.shared.isUnresponsive(item.ownerPID)
+        }
+        return Bridging.responsivity(for: item.ownerPID) == .unresponsive
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         if !isDraggingPlaceholder {
             let imageBounds = if item.hasRealWindowID {
@@ -160,7 +169,7 @@ final class LayoutBarItemView: NSView {
                 NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?
                     .draw(in: badge.insetBy(dx: 2, dy: 2))
             }
-            if Bridging.responsivity(for: item.ownerPID) == .unresponsive {
+            if isUnresponsive {
                 let warningImage = NSImage.warning
                 let width: CGFloat = 15
                 let scale = width / warningImage.size.width
@@ -212,7 +221,7 @@ final class LayoutBarItemView: NSView {
         guard let name = sender.representedObject as? MenuBarSection.Name else {
             return
         }
-        if Bridging.responsivity(for: item.ownerPID) == .unresponsive {
+        if isUnresponsive {
             provideAlertForUnresponsiveItem().runModal()
             return
         }
@@ -265,7 +274,7 @@ final class LayoutBarItemView: NSView {
             return
         }
 
-        guard Bridging.responsivity(for: item.ownerPID) != .unresponsive else {
+        guard !isUnresponsive else {
             let alert = provideAlertForUnresponsiveItem()
             alert.runModal()
             return

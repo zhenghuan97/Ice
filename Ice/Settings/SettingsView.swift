@@ -7,11 +7,15 @@ import AXSwift
 import SwiftUI
 
 struct SettingsView: View {
+    @EnvironmentObject var appState: AppState
     @EnvironmentObject var navigationState: AppNavigationState
     @Environment(\.sidebarRowSize) var sidebarRowSize
 
     @State private var hasAccessibility = true
     @State private var hasScreenRecording = true
+    @State private var permissionCheck: Task<Void, Never>?
+
+    private static let pages: [SettingsNavigationIdentifier] = [.general, .menuBarLayout, .menuBarAppearance, .hotkeys, .advanced, .about]
 
     private var sidebarWidth: CGFloat {
         switch sidebarRowSize {
@@ -44,9 +48,25 @@ struct SettingsView: View {
         NavigationSplitView {
             sidebar
         } detail: {
-            detailView
+            ZStack {
+                ForEach(Self.pages, id: \.self) { page in
+                    let selected = page == navigationState.settingsNavigationIdentifier
+                    detailView(for: page)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .opacity(selected ? 1 : 0)
+                        .allowsHitTesting(selected)
+                        .accessibilityHidden(!selected)
+                        .zIndex(selected ? 1 : 0)
+                }
+            }
+            .animation(nil, value: navigationState.settingsNavigationIdentifier)
         }
         .navigationTitle(navigationState.settingsNavigationIdentifier.localized)
+        .task(id: navigationState.settingsNavigationIdentifier) {
+            if #available(macOS 26.0, *), navigationState.settingsNavigationIdentifier == .menuBarLayout {
+                await appState.imageCache.updateCache()
+            }
+        }
     }
 
     @ViewBuilder
@@ -80,8 +100,16 @@ struct SettingsView: View {
     }
 
     private func refreshPermissions() {
-        hasAccessibility = checkIsProcessTrusted()
-        hasScreenRecording = ScreenCapture.checkPermissions()
+        permissionCheck?.cancel()
+        permissionCheck = Task {
+            let status = await Task.detached(priority: .utility) {
+                (checkIsProcessTrusted(), ScreenCapture.cachedCheckPermissions(reset: true))
+            }.value
+            guard !Task.isCancelled else {
+                return
+            }
+            (hasAccessibility, hasScreenRecording) = status
+        }
     }
 
     private func navigationSection(_ title: LocalizedStringKey, identifiers: [SettingsNavigationIdentifier]) -> some View {
@@ -97,8 +125,8 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private var detailView: some View {
-        switch navigationState.settingsNavigationIdentifier {
+    private func detailView(for page: SettingsNavigationIdentifier) -> some View {
+        switch page {
         case .general:
             GeneralSettingsPane()
         case .menuBarLayout:
