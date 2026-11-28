@@ -85,7 +85,7 @@ final class AppState: ObservableObject {
     private func configureCancellables() {
         var c = Set<AnyCancellable>()
 
-        Publishers.Merge3(
+        Publishers.Merge4(
             NSWorkspace.shared.notificationCenter
                 .publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
                 .mapToVoid(),
@@ -94,18 +94,27 @@ final class AppState: ObservableObject {
             NSWorkspace.shared
                 .publisher(for: \.frontmostApplication)
                 .mapToVoid(),
-            // Clicking into a fullscreen space from another space is also ignored.
-            UniversalEventMonitor
-                .publisher(for: .leftMouseDown)
-                .delay(for: 0.1, scheduler: DispatchQueue.main)
+            NSWorkspace.shared.notificationCenter
+                .publisher(for: NSWorkspace.didActivateApplicationNotification)
+                .mapToVoid(),
+            NotificationCenter.default
+                .publisher(for: NSApplication.didBecomeActiveNotification)
                 .mapToVoid()
         )
-        .receive(on: DispatchQueue.main)
+        .debounce(for: 0.05, scheduler: DispatchQueue.main)
         .sink { [weak self] _ in
             guard let self else {
                 return
             }
-            isActiveSpaceFullscreen = Bridging.isSpaceFullscreen(Bridging.activeSpaceID)
+            Task.detached(priority: .utility) {
+                let isFullscreen = Bridging.isSpaceFullscreen(Bridging.activeSpaceID)
+                await MainActor.run { [weak self] in
+                    guard let self, self.isActiveSpaceFullscreen != isFullscreen else {
+                        return
+                    }
+                    self.isActiveSpaceFullscreen = isFullscreen
+                }
+            }
         }
         .store(in: &c)
 
@@ -115,7 +124,10 @@ final class AppState: ObservableObject {
                 guard let self else {
                     return
                 }
-                navigationState.isAppFrontmost = frontmostApplication == .current
+                let isFrontmost = frontmostApplication == .current
+                if navigationState.isAppFrontmost != isFrontmost {
+                    navigationState.isAppFrontmost = isFrontmost
+                }
             }
             .store(in: &c)
 
@@ -126,7 +138,9 @@ final class AppState: ObservableObject {
                     guard let self else {
                         return
                     }
-                    navigationState.isSettingsPresented = isVisible
+                    if navigationState.isSettingsPresented != isVisible {
+                        navigationState.isSettingsPresented = isVisible
+                    }
                 }
                 .store(in: &c)
         } else {
@@ -141,38 +155,19 @@ final class AppState: ObservableObject {
         .sink { [weak self] shouldUpdate in
             guard
                 let self,
-                shouldUpdate
+                shouldUpdate,
+                navigationState.isSettingsPresented,
+                navigationState.settingsNavigationIdentifier == .menuBarLayout
             else {
                 return
             }
-            Task.detached {
+            Task.detached(priority: .utility) {
                 if ScreenCapture.cachedCheckPermissions(reset: true) {
                     await self.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases)
                 }
             }
         }
         .store(in: &c)
-
-        menuBarManager.objectWillChange
-            .sink { [weak self] in
-                self?.objectWillChange.send()
-            }
-            .store(in: &c)
-        permissionsManager.objectWillChange
-            .sink { [weak self] in
-                self?.objectWillChange.send()
-            }
-            .store(in: &c)
-        settingsManager.objectWillChange
-            .sink { [weak self] in
-                self?.objectWillChange.send()
-            }
-            .store(in: &c)
-        updatesManager.objectWillChange
-            .sink { [weak self] in
-                self?.objectWillChange.send()
-            }
-            .store(in: &c)
 
         cancellables = c
     }

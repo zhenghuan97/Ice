@@ -6,28 +6,51 @@
 import SwiftUI
 
 private final class LocalEventMonitorModifierState: ObservableObject {
-    let monitor: LocalEventMonitor
+    private var monitor: LocalEventMonitor?
+    private var action: (NSEvent) -> NSEvent?
 
     init(mask: NSEvent.EventTypeMask, action: @escaping (NSEvent) -> NSEvent?) {
-        self.monitor = LocalEventMonitor(mask: mask, handler: action)
-        self.monitor.start()
+        self.action = action
+        self.monitor = LocalEventMonitor(mask: mask) { [weak self] event in
+            self?.action(event) ?? event
+        }
     }
 
     deinit {
-        monitor.stop()
+        monitor?.stop()
+    }
+
+    func update(action: @escaping (NSEvent) -> NSEvent?) {
+        self.action = action
+    }
+
+    func start() {
+        monitor?.start()
+    }
+
+    func stop() {
+        monitor?.stop()
     }
 }
 
 private struct LocalEventMonitorModifier: ViewModifier {
     @StateObject private var state: LocalEventMonitorModifierState
+    private let action: (NSEvent) -> NSEvent?
 
     init(mask: NSEvent.EventTypeMask, action: @escaping (NSEvent) -> NSEvent?) {
-        let state = LocalEventMonitorModifierState(mask: mask, action: action)
-        self._state = StateObject(wrappedValue: state)
+        self.action = action
+        self._state = StateObject(wrappedValue: LocalEventMonitorModifierState(mask: mask, action: action))
     }
 
     func body(content: Content) -> some View {
-        content
+        state.update(action: action)
+        return content
+            .onAppear {
+                state.start()
+            }
+            .onDisappear {
+                state.stop()
+            }
     }
 }
 

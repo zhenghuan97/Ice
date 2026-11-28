@@ -250,7 +250,7 @@ final class MenuBarManager: ObservableObject {
             }
             .store(in: &c)
 
-        Timer.publish(every: 5, on: .main, in: .default)
+        Timer.publish(every: 10, on: .main, in: .default)
             .autoconnect()
             .sink { [weak self] _ in
                 self?.updateAverageColorInfo()
@@ -347,43 +347,57 @@ final class MenuBarManager: ObservableObject {
             return
         }
 
-        let image: CGImage?
-        let source: MenuBarAverageColorInfo.Source
-
-        let windows = WindowInfo.getOnScreenWindows(excludeDesktopWindows: false)
         let displayID = screen.displayID
+        wallpaperColorTask?.cancel()
+        wallpaperColorTask = Task { [weak self] in
+            let info = await Task.detached(priority: .utility) { () -> MenuBarAverageColorInfo? in
+                let image: CGImage?
+                let source: MenuBarAverageColorInfo.Source
 
-        if let window = WindowInfo.getMenuBarWindow(from: windows, for: displayID) {
-            var bounds = window.frame
-            bounds.size.height = 1
-            bounds.origin.x = bounds.maxX - (bounds.width / 4)
-            bounds.size.width /= 4
+                let windows = WindowInfo.getOnScreenWindows(excludeDesktopWindows: false)
 
-            image = ScreenCapture.captureWindow(window.windowID, screenBounds: bounds, option: .nominalResolution)
-            source = .menuBarWindow
-        } else if let window = WindowInfo.getWallpaperWindow(from: windows, for: displayID) {
-            var bounds = window.frame
-            bounds.size.height = 1
-            bounds.origin.x = bounds.midX
-            bounds.size.width /= 2
+                if let window = WindowInfo.getMenuBarWindow(from: windows, for: displayID) {
+                    var bounds = window.frame
+                    bounds.size.height = 1
+                    bounds.origin.x = bounds.maxX - (bounds.width / 4)
+                    bounds.size.width /= 4
 
-            image = ScreenCapture.captureWindow(window.windowID, screenBounds: bounds, option: .nominalResolution)
-            source = .desktopWallpaper
-        } else {
-            return
-        }
+                    image = ScreenCapture.captureWindow(window.windowID, screenBounds: bounds, option: .nominalResolution)
+                    source = .menuBarWindow
+                } else if let window = WindowInfo.getWallpaperWindow(from: windows, for: displayID) {
+                    var bounds = window.frame
+                    bounds.size.height = 1
+                    bounds.origin.x = bounds.midX
+                    bounds.size.width /= 2
 
-        guard
-            let image,
-            let color = image.averageColor(makeOpaque: true)
-        else {
-            return
-        }
+                    image = ScreenCapture.captureWindow(window.windowID, screenBounds: bounds, option: .nominalResolution)
+                    source = .desktopWallpaper
+                } else {
+                    return nil
+                }
 
-        let info = MenuBarAverageColorInfo(color: color, source: source)
+                guard
+                    let image,
+                    let color = image.averageColor(makeOpaque: true)
+                else {
+                    return nil
+                }
 
-        if averageColorInfo != info {
-            averageColorInfo = info
+                return MenuBarAverageColorInfo(color: color, source: source)
+            }.value
+
+            guard
+                let self,
+                !Task.isCancelled,
+                let info,
+                appState?.settingsWindow?.screen?.displayID == displayID
+            else {
+                return
+            }
+
+            if averageColorInfo != info {
+                averageColorInfo = info
+            }
         }
     }
 

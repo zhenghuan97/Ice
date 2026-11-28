@@ -67,6 +67,12 @@ private struct IceFormToggleStyle: ToggleStyle {
             .controlSize(.small)
         } label: {
             configuration.label
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    configuration.isOn.toggle()
+                }
+                .accessibilityHidden(true)
         }
     }
 }

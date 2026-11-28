@@ -26,16 +26,14 @@ struct LayoutBar: View {
 
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var imageCache: MenuBarItemImageCache
+    @EnvironmentObject var menuBarManager: MenuBarManager
+    @EnvironmentObject var itemManager: MenuBarItemManager
 
     @State private var isTargeted = false
 
     let section: MenuBarSection
     let isEmpty: Bool
     let spacing: CGFloat
-
-    private var menuBarManager: MenuBarManager {
-        appState.menuBarManager
-    }
 
     private var backgroundShape: some InsettableShape {
         RoundedRectangle(cornerRadius: 9, style: .circular)
@@ -61,7 +59,7 @@ struct LayoutBar: View {
                         isTargeted ? accent : Color.secondary.opacity(0.45),
                         style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: isEmpty && !isTargeted ? [4, 4] : [])
                     )
-                    if isEmpty && !isTargeted && appState.itemManager.lastCacheError == nil {
+                    if isEmpty && !isTargeted && itemManager.lastCacheError == nil {
                         Text("Drag menu bar items here")
                             .font(.callout)
                             .padding(.horizontal, 9)
@@ -75,7 +73,7 @@ struct LayoutBar: View {
     }
 
     private var sectionHasAccessibilityItems: Bool {
-        appState.itemManager.itemCache[section.name].contains { !$0.hasRealWindowID }
+        itemManager.itemCache[section.name].contains { !$0.hasRealWindowID }
     }
 
     @ViewBuilder

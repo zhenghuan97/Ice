@@ -87,16 +87,24 @@ struct CustomColorPicker: NSViewRepresentable {
     let mode: NSColorPanel.Mode
 
     func makeNSView(context: Context) -> NSColorWell {
-        let nsView = NSColorWell()
+        let nsView = FirstMouseColorWell()
         context.coordinator.configure(with: nsView)
         return nsView
     }
 
     func updateNSView(_ nsView: NSColorWell, context: Context) {
-        if let color = NSColor(cgColor: selection) {
+        if let color = NSColor(cgColor: selection), nsView.color != color {
             nsView.color = color
         }
-        nsView.supportsAlpha = supportsOpacity
+        if nsView.supportsAlpha != supportsOpacity {
+            nsView.supportsAlpha = supportsOpacity
+        }
+    }
+
+    static func dismantleNSView(_ nsView: NSColorWell, coordinator: Coordinator) {
+        if nsView.isActive {
+            nsView.deactivate()
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -128,5 +136,11 @@ struct CustomColorPicker: NSViewRepresentable {
         @unknown default:
             nsView.intrinsicContentSize
         }
+    }
+}
+
+private final class FirstMouseColorWell: NSColorWell {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
     }
 }

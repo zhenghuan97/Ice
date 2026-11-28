@@ -49,6 +49,14 @@ final class MenuBarOverlayPanel: NSPanel {
         func cancelTask(for flag: UpdateFlag) {
             tasks.removeValue(forKey: flag)?.cancel()
         }
+
+        /// Cancels all running tasks.
+        func cancelAll() {
+            for task in tasks.values {
+                task.cancel()
+            }
+            tasks.removeAll()
+        }
     }
 
     /// A Boolean value that indicates whether the panel needs to be shown.
@@ -56,9 +64,6 @@ final class MenuBarOverlayPanel: NSPanel {
 
     /// A Boolean value that indicates whether the user is dragging a menu bar item.
     @Published var isDraggingMenuBarItem = false
-
-    /// Flags representing the components of the panel currently in need of an update.
-    @Published private(set) var updateFlags = Set<UpdateFlag>()
 
     /// The frame of the application menu.
     @Published private(set) var applicationMenuFrame: CGRect?
@@ -69,9 +74,23 @@ final class MenuBarOverlayPanel: NSPanel {
     /// Storage for internal observers.
     private var cancellables = Set<AnyCancellable>()
 
+    /// Pending update flags coalesced before running off-main-thread window enumeration.
+    private var pendingUpdateFlags = Set<UpdateFlag>()
+
+    /// Trigger subject for coalesced update passes.
+    private let updateTrigger = PassthroughSubject<Void, Never>()
+
+    /// In-flight window enumeration task.
+    private var windowUpdateTask: Task<Void, Never>?
+
     /// The context that manages panel update tasks.
     private let updateTaskContext = UpdateTaskContext()
     private var wallpaperCaptureTask: Task<Void, Never>?
+
+    /// Whether the active configuration requires tracking the application menu frame.
+    private var needsApplicationMenuFrame: Bool {
+        appState?.appearanceManager.configuration.shapeKind == .split
+    }
 
     /// The shared app state.
     private(set) weak var appState: AppState?
@@ -97,6 +116,17 @@ final class MenuBarOverlayPanel: NSPanel {
         self.collectionBehavior = [.fullScreenNone, .ignoresCycle, .moveToActiveSpace]
         self.contentView = MenuBarOverlayPanelContentView()
         configureCancellables()
+    }
+
+    /// Cancels all timers, observers, and background tasks owned by the panel.
+    func tearDown() {
+        cancellables.removeAll()
+        pendingUpdateFlags.removeAll()
+        windowUpdateTask?.cancel()
+        windowUpdateTask = nil
+        wallpaperCaptureTask?.cancel()
+        wallpaperCaptureTask = nil
+        updateTaskContext.cancelAll()
     }
 
     private func configureCancellables() {
@@ -126,7 +156,9 @@ final class MenuBarOverlayPanel: NSPanel {
                 updateTaskContext.setTask(for: .desktopWallpaper, timeout: .seconds(5)) {
                     while true {
                         try Task.checkCancellation()
-                        self.insertUpdateFlag(.desktopWallpaper)
+                        await MainActor.run {
+                            self.insertUpdateFlag(.desktopWallpaper)
+                        }
                         try await Task.sleep(for: .seconds(1))
                     }
                 }
@@ -146,7 +178,8 @@ final class MenuBarOverlayPanel: NSPanel {
         .sink { [weak self] _ in
             guard
                 let self,
-                let appState
+                let appState,
+                needsApplicationMenuFrame
             else {
                 return
             }
@@ -170,7 +203,9 @@ final class MenuBarOverlayPanel: NSPanel {
                         }
                         continue
                     }
-                    self.insertUpdateFlag(.applicationMenuFrame)
+                    await MainActor.run {
+                        self.insertUpdateFlag(.applicationMenuFrame)
+                    }
                     hasDoneInitialUpdate = true
                 }
             }
@@ -183,20 +218,17 @@ final class MenuBarOverlayPanel: NSPanel {
         }
         .store(in: &c)
 
-        // Special cases for when the user drags an app onto or clicks into another space.
-        Publishers.Merge(
-            publisher(for: \.isOnActiveSpace)
-                .receive(on: DispatchQueue.main)
-                .mapToVoid(),
-            UniversalEventMonitor.publisher(for: .leftMouseUp)
-                .filter { [weak self] _ in self?.isOnActiveSpace ?? false }
-                .mapToVoid()
-        )
-        .debounce(for: 0.05, scheduler: DispatchQueue.main)
-        .sink { [weak self] in
-            self?.insertUpdateFlag(.applicationMenuFrame)
-        }
-        .store(in: &c)
+        // Update application menu frame when moving onto the active space.
+        publisher(for: \.isOnActiveSpace)
+            .receive(on: DispatchQueue.main)
+            .debounce(for: 0.05, scheduler: DispatchQueue.main)
+            .sink { [weak self] isOnActiveSpace in
+                guard let self, isOnActiveSpace, needsApplicationMenuFrame else {
+                    return
+                }
+                insertUpdateFlag(.applicationMenuFrame)
+            }
+            .store(in: &c)
 
         // Continually update the desktop wallpaper. Ideally, we would set up an observer
         // for a wallpaper change notification, but macOS doesn't post one anymore.
@@ -210,7 +242,10 @@ final class MenuBarOverlayPanel: NSPanel {
         Timer.publish(every: 10, on: .main, in: .default)
             .autoconnect()
             .sink { [weak self] _ in
-                self?.insertUpdateFlag(.applicationMenuFrame)
+                guard let self, needsApplicationMenuFrame else {
+                    return
+                }
+                insertUpdateFlag(.applicationMenuFrame)
             }
             .store(in: &c)
 
@@ -227,24 +262,29 @@ final class MenuBarOverlayPanel: NSPanel {
             }
             .store(in: &c)
 
-        $updateFlags
-            .sink { [weak self] flags in
-                guard let self, !flags.isEmpty else {
-                    return
-                }
-                Task {
-                    // Must be run async, or this will not remove the flags.
-                    self.updateFlags.removeAll()
-                }
-                let windows = WindowInfo.getOnScreenWindows()
-                guard let owningDisplay = self.validate(for: .updates, with: windows) else {
-                    return
-                }
-                performUpdates(for: flags, windows: windows, display: owningDisplay)
+        updateTrigger
+            .debounce(for: .milliseconds(60), scheduler: DispatchQueue.main)
+            .sink { [weak self] in
+                self?.runCoalescedUpdates()
             }
             .store(in: &c)
 
         if let appState {
+            appState.appearanceManager.$configuration
+                .map(\.shapeKind)
+                .removeDuplicates()
+                .sink { [weak self] shapeKind in
+                    guard let self else {
+                        return
+                    }
+                    if shapeKind == .split {
+                        insertUpdateFlag(.applicationMenuFrame)
+                    } else {
+                        updateTaskContext.cancelTask(for: .applicationMenuFrame)
+                    }
+                }
+                .store(in: &c)
+
             if #available(macOS 26.0, *) {
                 appState.itemManager.$isPerformingAXInteraction
                     .removeDuplicates()
@@ -255,7 +295,7 @@ final class MenuBarOverlayPanel: NSPanel {
                             return
                         }
                         if isVisible {
-                            updateFlags = [.applicationMenuFrame, .desktopWallpaper]
+                            insertUpdateFlags(needsApplicationMenuFrame ? [.applicationMenuFrame, .desktopWallpaper] : [.desktopWallpaper])
                         } else {
                             needsShow = true
                         }
@@ -278,14 +318,49 @@ final class MenuBarOverlayPanel: NSPanel {
             // The menu tree can settle a little after the menu owner changes.
             for delay in [80, 170] {
                 try await Task.sleep(for: .milliseconds(delay))
-                self?.insertUpdateFlag(.applicationMenuFrame)
+                await MainActor.run { [weak self] in
+                    self?.insertUpdateFlag(.applicationMenuFrame)
+                }
             }
         }
     }
 
-    /// Inserts the given update flag into the panel's current list of update flags.
+    /// Inserts the given update flag into the panel's pending flags.
     private func insertUpdateFlag(_ flag: UpdateFlag) {
-        updateFlags.insert(flag)
+        pendingUpdateFlags.insert(flag)
+        updateTrigger.send()
+    }
+
+    /// Inserts the given update flags into the panel's pending flags.
+    private func insertUpdateFlags(_ flags: Set<UpdateFlag>) {
+        guard !flags.isEmpty else {
+            return
+        }
+        pendingUpdateFlags.formUnion(flags)
+        updateTrigger.send()
+    }
+
+    /// Runs a single coalesced update pass with off-main-thread window enumeration.
+    private func runCoalescedUpdates() {
+        let flags = pendingUpdateFlags
+        guard !flags.isEmpty else {
+            return
+        }
+        pendingUpdateFlags.removeAll()
+        windowUpdateTask?.cancel()
+        windowUpdateTask = Task { [weak self] in
+            let windows = await Task.detached(priority: .utility) {
+                WindowInfo.getOnScreenWindows()
+            }.value
+            guard
+                let self,
+                !Task.isCancelled,
+                let owningDisplay = self.validate(for: .updates, with: windows)
+            else {
+                return
+            }
+            performUpdates(for: flags, windows: windows, display: owningDisplay)
+        }
     }
 
     /// Performs validation for the given validation kind. Returns the panel's
@@ -348,9 +423,20 @@ final class MenuBarOverlayPanel: NSPanel {
         else {
             return
         }
-        let wallpaper = ScreenCapture.captureWindow(wallpaperWindow.windowID, screenBounds: menuBarWindow.frame)
-        if desktopWallpaper?.dataProvider?.data != wallpaper?.dataProvider?.data {
-            desktopWallpaper = wallpaper
+        let windowID = wallpaperWindow.windowID
+        let frame = menuBarWindow.frame
+        wallpaperCaptureTask?.cancel()
+        wallpaperCaptureTask = Task { [weak self] in
+            let wallpaper = await Task.detached(priority: .utility) {
+                ScreenCapture.captureWindow(windowID, screenBounds: frame)
+            }.value
+            guard let self, !Task.isCancelled else {
+                return
+            }
+            wallpaperCaptureTask = nil
+            if desktopWallpaper?.dataProvider?.data != wallpaper?.dataProvider?.data {
+                desktopWallpaper = wallpaper
+            }
         }
     }
 
@@ -382,7 +468,7 @@ final class MenuBarOverlayPanel: NSPanel {
 
     /// Updates the panel to prepare for display.
     private func performUpdates(for flags: Set<UpdateFlag>, windows: [WindowInfo], display: CGDirectDisplayID) {
-        if flags.contains(.applicationMenuFrame) {
+        if flags.contains(.applicationMenuFrame), needsApplicationMenuFrame {
             updateApplicationMenuFrame(for: display)
         }
         if flags.contains(.desktopWallpaper) {
@@ -423,7 +509,7 @@ final class MenuBarOverlayPanel: NSPanel {
         setFrame(newFrame, display: false)
         orderFrontRegardless()
 
-        updateFlags = [.applicationMenuFrame, .desktopWallpaper]
+        insertUpdateFlags(needsApplicationMenuFrame ? [.applicationMenuFrame, .desktopWallpaper] : [.desktopWallpaper])
 
         if !appState.menuBarManager.isMenuBarHiddenBySystem {
             animator().alphaValue = 1

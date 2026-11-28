@@ -27,6 +27,12 @@ final class MenuBarAppearanceManager: ObservableObject {
     /// Storage for internal observers.
     private var cancellables = Set<AnyCancellable>()
 
+    /// Background task for encoding and persisting configuration changes.
+    private var persistenceTask: Task<Void, Never>?
+
+    /// Whether the current configuration has unpersisted changes.
+    private var hasPendingPersistence = false
+
     /// The currently managed menu bar overlay panels.
     private(set) var overlayPanels = Set<MenuBarOverlayPanel>()
 
@@ -66,37 +72,44 @@ final class MenuBarAppearanceManager: ObservableObject {
                 guard let self else {
                     return
                 }
-                while let panel = overlayPanels.popFirst() {
-                    panel.orderOut(self)
-                }
-                if Set(overlayPanels.map { $0.owningScreen }) != Set(NSScreen.screens) {
-                    configureOverlayPanels(with: configuration)
-                }
+                closeOverlayPanels()
+                configureOverlayPanels(with: configuration, preview: previewConfiguration)
             }
             .store(in: &c)
 
         $configuration
-            .encode(encoder: encoder)
-            .receive(on: DispatchQueue.main)
-            .sink { completion in
-                if case .failure(let error) = completion {
-                    Logger.appearanceManager.error("Error encoding configuration: \(error)")
-                }
-            } receiveValue: { data in
-                Defaults.set(data, forKey: .menuBarAppearanceConfigurationV2)
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.hasPendingPersistence = true
             }
             .store(in: &c)
 
         $configuration
-            .throttle(for: 0.1, scheduler: DispatchQueue.main, latest: true)
+            .dropFirst()
+            .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
             .sink { [weak self] configuration in
+                self?.persistConfigurationAsync(configuration)
+            }
+            .store(in: &c)
+
+        NotificationCenter.default
+            .publisher(for: NSApplication.willTerminateNotification)
+            .sink { [weak self] _ in
+                self?.flushConfiguration()
+            }
+            .store(in: &c)
+
+        Publishers.CombineLatest($configuration, $previewConfiguration)
+            .sink { [weak self] configuration, previewConfiguration in
                 guard let self else {
                     return
                 }
-                // The overlay panels may not have been configured yet. Since some of the
-                // properties on the manager might call for them, try to configure now.
-                if overlayPanels.isEmpty {
-                    configureOverlayPanels(with: configuration)
+                if needsOverlayPanels(for: configuration, preview: previewConfiguration) {
+                    if overlayPanels.isEmpty {
+                        configureOverlayPanels(with: configuration, preview: previewConfiguration)
+                    }
+                } else if !overlayPanels.isEmpty {
+                    closeOverlayPanels()
                 }
             }
             .store(in: &c)
@@ -104,10 +117,52 @@ final class MenuBarAppearanceManager: ObservableObject {
         cancellables = c
     }
 
+    /// Encodes and persists the given configuration off the main thread.
+    private func persistConfigurationAsync(_ configuration: MenuBarAppearanceConfigurationV2) {
+        persistenceTask?.cancel()
+        persistenceTask = Task { [weak self] in
+            let dataResult: Result<Data, Error> = await Task.detached(priority: .utility) {
+                let encoder = JSONEncoder()
+                return Result { try encoder.encode(configuration) }
+            }.value
+            guard let self, !Task.isCancelled else {
+                return
+            }
+            switch dataResult {
+            case .success(let data):
+                Defaults.set(data, forKey: .menuBarAppearanceConfigurationV2)
+                if self.configuration == configuration {
+                    hasPendingPersistence = false
+                }
+            case .failure(let error):
+                Logger.appearanceManager.error("Error encoding configuration: \(error)")
+            }
+        }
+    }
+
+    /// Synchronously flushes any pending appearance configuration changes to disk.
+    func flushConfiguration() {
+        guard hasPendingPersistence else {
+            return
+        }
+        persistenceTask?.cancel()
+        persistenceTask = nil
+        do {
+            let data = try encoder.encode(configuration)
+            Defaults.set(data, forKey: .menuBarAppearanceConfigurationV2)
+            hasPendingPersistence = false
+        } catch {
+            Logger.appearanceManager.error("Error encoding configuration: \(error)")
+        }
+    }
+
     /// Returns a Boolean value that indicates whether a set of overlay panels
     /// is needed for the given configuration.
-    private func needsOverlayPanels(for configuration: MenuBarAppearanceConfigurationV2) -> Bool {
-        let current = configuration.current
+    private func needsOverlayPanels(
+        for configuration: MenuBarAppearanceConfigurationV2,
+        preview: MenuBarAppearancePartialConfiguration? = nil
+    ) -> Bool {
+        let current = preview ?? configuration.current
         if current.hasShadow {
             return true
         }
@@ -123,15 +178,24 @@ final class MenuBarAppearanceManager: ObservableObject {
         return false
     }
 
+    /// Closes and removes all currently active overlay panels.
+    private func closeOverlayPanels() {
+        while let panel = overlayPanels.popFirst() {
+            panel.tearDown()
+            panel.close()
+        }
+    }
+
     /// Configures the manager's overlay panels, if required by the given configuration.
-    private func configureOverlayPanels(with configuration: MenuBarAppearanceConfigurationV2) {
+    private func configureOverlayPanels(
+        with configuration: MenuBarAppearanceConfigurationV2,
+        preview: MenuBarAppearancePartialConfiguration? = nil
+    ) {
         guard
             let appState,
-            needsOverlayPanels(for: configuration)
+            needsOverlayPanels(for: configuration, preview: preview)
         else {
-            while let panel = overlayPanels.popFirst() {
-                panel.close()
-            }
+            closeOverlayPanels()
             return
         }
 

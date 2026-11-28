@@ -21,6 +21,8 @@ final class IceBarPanel: NSPanel {
 
     private var presentationID = UUID()
 
+    private var refreshTask: Task<Void, Never>?
+
     private var cancellables = Set<AnyCancellable>()
 
     init(appState: AppState) {
@@ -164,29 +166,74 @@ final class IceBarPanel: NSPanel {
         let request = UUID()
         presentationID = request
         currentSection = section
+        refreshTask?.cancel()
+        refreshTask = nil
 
-        await appState.itemManager.cacheItemsIfNeeded()
+        let canUseWarmCache = !appState.itemManager.itemCache.allItems.isEmpty &&
+            (!ScreenCapture.cachedCheckPermissions() || !appState.imageCache.images.isEmpty)
 
-        if ScreenCapture.cachedCheckPermissions() {
-            await appState.imageCache.updateCache(on: screen)
+        if canUseWarmCache {
+            colorManager.seedColorInfoIfNeeded(appState.menuBarManager.averageColorInfo)
+            presentPanel(appState: appState, section: section, screen: screen)
+            refreshTask = Task { [weak self, weak appState] in
+                guard let self, let appState else {
+                    return
+                }
+                async let colorUpdate: Void = colorManager.updateAllProperties(with: frame, screen: screen)
+                await appState.itemManager.cacheItemsIfNeeded()
+                guard !Task.isCancelled, request == presentationID else {
+                    return
+                }
+                if ScreenCapture.cachedCheckPermissions() {
+                    await appState.imageCache.updateCache(on: screen)
+                }
+                _ = await colorUpdate
+            }
+            return
         }
 
-        guard request == presentationID else { return }
+        // Cold start: refresh cache and color concurrently before presenting.
+        await appState.itemManager.cacheItemsIfNeeded()
+        guard request == presentationID else {
+            return
+        }
+
+        colorManager.seedColorInfoIfNeeded(appState.menuBarManager.averageColorInfo)
         ignoresMouseEvents = false
         contentView = IceBarHostingView(appState: appState, colorManager: colorManager, screen: screen, section: section) { [weak self] in
             self?.close()
         }
-
         updateOrigin(for: screen)
 
-        // Color manager must be updated after updating the panel's origin, but before it is shown.
-        //
-        // Color manager handles frame changes automatically, but does so on the main queue, so we
-        // need to update manually once before showing the panel to prevent the color from flashing.
-        await colorManager.updateAllProperties(with: frame, screen: screen)
-        guard request == presentationID else { return }
+        async let imageUpdate: Void = updateColdStartImageCache(appState: appState, screen: screen)
+        async let colorUpdate: Void = colorManager.updateAllProperties(with: frame, screen: screen)
+        _ = await (imageUpdate, colorUpdate)
+        guard request == presentationID else {
+            return
+        }
 
-        if !isVisible { alphaValue = 0 }
+        if !isVisible {
+            alphaValue = 0
+        }
+        orderFrontRegardless()
+        animateOpacity(to: 1)
+    }
+
+    private func updateColdStartImageCache(appState: AppState, screen: NSScreen) async {
+        if ScreenCapture.cachedCheckPermissions() {
+            await appState.imageCache.updateCache(on: screen)
+        }
+    }
+
+    private func presentPanel(appState: AppState, section: MenuBarSection.Name, screen: NSScreen) {
+        ignoresMouseEvents = false
+        contentView = IceBarHostingView(appState: appState, colorManager: colorManager, screen: screen, section: section) { [weak self] in
+            self?.close()
+        }
+        updateOrigin(for: screen)
+        if !isVisible {
+            alphaValue = 0
+        }
         orderFrontRegardless()
         animateOpacity(to: 1)
     }
@@ -194,6 +241,8 @@ final class IceBarPanel: NSPanel {
     override func close() {
         let request = UUID()
         presentationID = request
+        refreshTask?.cancel()
+        refreshTask = nil
         ignoresMouseEvents = true
         currentSection = nil
         appState?.navigationState.isIceBarPresented = false
@@ -236,6 +285,7 @@ private final class IceBarHostingView: NSHostingView<AnyView> {
         super.init(
             rootView: IceBarContentView(screen: screen, section: section, closePanel: closePanel)
                 .environmentObject(appState)
+                .environmentObject(appState.appearanceManager)
                 .environmentObject(appState.imageCache)
                 .environmentObject(appState.itemManager)
                 .environmentObject(appState.menuBarManager)
@@ -263,6 +313,7 @@ private final class IceBarHostingView: NSHostingView<AnyView> {
 
 private struct IceBarContentView: View {
     @EnvironmentObject var appState: AppState
+    @EnvironmentObject var appearanceManager: MenuBarAppearanceManager
     @EnvironmentObject var colorManager: IceBarColorManager
     @EnvironmentObject var itemManager: MenuBarItemManager
     @EnvironmentObject var imageCache: MenuBarItemImageCache
@@ -279,7 +330,7 @@ private struct IceBarContentView: View {
     }
 
     private var configuration: MenuBarAppearanceConfigurationV2 {
-        appState.appearanceManager.configuration
+        appearanceManager.configuration
     }
 
     private var horizontalPadding: CGFloat {

@@ -66,16 +66,28 @@ enum ScreenCapture {
     /// Subsequent calls either return the cached value, or recompute the permissions state before caching
     /// and returning it.
     static func cachedCheckPermissions(reset: Bool = false) -> Bool {
-        if !reset, let previous = permissionCache.withLock({ $0 }) {
-            return previous
+        let now = Date.now
+        let cached = permissionCache.withLock { $0 }
+        if let cached {
+            if !reset {
+                return cached.granted
+            }
+            if cached.granted && now.timeIntervalSince(cached.checkedAt) < 2 {
+                return true
+            }
         }
 
         let result = checkPermissions()
-        permissionCache.withLock { $0 = result }
+        permissionCache.withLock { $0 = PermissionCacheEntry(granted: result, checkedAt: now) }
         return result
     }
 
-    private static let permissionCache = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+    private struct PermissionCacheEntry {
+        let granted: Bool
+        let checkedAt: Date
+    }
+
+    private static let permissionCache = OSAllocatedUnfairLock<PermissionCacheEntry?>(initialState: nil)
 
     /// Requests screen capture permissions.
     static func requestPermissions() {

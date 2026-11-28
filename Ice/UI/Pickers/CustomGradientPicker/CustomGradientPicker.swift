@@ -11,6 +11,7 @@ struct CustomGradientPicker: View {
     @State private var selectedStop: ColorStop?
     @State private var zOrderedStops: [ColorStop]
     @State private var window: NSWindow?
+    @State private var globalFrame = CGRect.zero
     @State private var cancellables = Set<AnyCancellable>()
 
     let supportsOpacity: Bool
@@ -63,10 +64,28 @@ struct CustomGradientPicker: View {
                 .frame(maxWidth: 200, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .background {
-            GeometryReader { geometry in
-                selectionReader(geometry: geometry)
+        .onFrameChange(in: .global) { frame in
+            if globalFrame != frame {
+                globalFrame = frame
             }
+        }
+        .localEventMonitor(mask: .leftMouseDown) { event in
+            guard
+                selectedStop != nil,
+                let window = event.window,
+                self.window === window
+            else {
+                return event
+            }
+            let locationInWindow = event.locationInWindow
+            guard window.contentLayoutRect.contains(locationInWindow) else {
+                return event
+            }
+            let flippedLocation = CGPoint(x: locationInWindow.x, y: window.frame.height - locationInWindow.y)
+            if !globalFrame.contains(flippedLocation) {
+                endSelection()
+            }
+            return event
         }
         .localEventMonitor(mask: .keyDown) { event in
             guard event.keyCode == KeyCode.delete.rawValue, selectedStop != nil, event.window === window else {
@@ -172,48 +191,21 @@ struct CustomGradientPicker: View {
     }
 
     @ViewBuilder
-    private func selectionReader(geometry: GeometryProxy) -> some View {
-        Color.clear
-            .localEventMonitor(mask: .leftMouseDown) { event in
-                guard
-                    let window = event.window,
-                    self.window === window
-                else {
-                    return event
-                }
-                let locationInWindow = event.locationInWindow
-                guard window.contentLayoutRect.contains(locationInWindow) else {
-                    return event
-                }
-                let globalFrame = geometry.frame(in: .global)
-                let flippedLocation = CGPoint(x: locationInWindow.x, y: window.frame.height - locationInWindow.y)
-                if !globalFrame.contains(flippedLocation) {
-                    selectedStop = nil
-                }
-                return event
-            }
-    }
-
-    @ViewBuilder
     private func insertionReader(geometry: GeometryProxy) -> some View {
         Color.clear
             .contentShape(borderShape)
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                    .onEnded { value in
-                        guard abs(value.translation.width) <= 2 else {
-                            return
-                        }
-                        let frame = geometry.frame(in: .local)
-                        guard frame.contains(value.location) else {
-                            return
-                        }
-                        let x = value.location.x
-                        let width = frame.width - 10
-                        let location = (x / width) - (6 / width)
-                        insertStop(at: location, select: true)
-                    }
-            )
+            .onTapGesture(coordinateSpace: .local) { location in
+                let frame = geometry.frame(in: .local)
+                guard frame.contains(location) else {
+                    return
+                }
+                let width = frame.width - 10
+                guard width > 0 else {
+                    return
+                }
+                let stopLocation = (location.x / width) - (6 / width)
+                insertStop(at: stopLocation, select: true)
+            }
     }
 
     @ViewBuilder
@@ -347,16 +339,17 @@ private struct CustomGradientPickerHandle: View {
                     selectedStop = stop
                 }
                 .zIndex(Double(zOrderedStops.firstIndex(of: stop) ?? 0))
-                .onChange(of: selectedStop == stop) {
-                    deactivate()
-                    DispatchQueue.main.async {
-                        if self.selectedStop == stop {
-                            activate()
-                        }
+                .onChange(of: selectedStop == stop) { _, isSelected in
+                    if isSelected {
+                        activate()
+                    } else {
+                        deactivate(closePanel: selectedStop == nil)
                     }
                 }
                 .onKeyDown(key: .escape) {
-                    selectedStop = nil
+                    if selectedStop == stop {
+                        selectedStop = nil
+                    }
                 }
         }
     }
@@ -415,7 +408,7 @@ private struct CustomGradientPickerHandle: View {
             return
         }
 
-        deactivate()
+        deactivate(closePanel: false)
 
         NSColorPanel.shared.showsAlpha = supportsOpacity
         NSColorPanel.shared.mode = mode
@@ -460,12 +453,14 @@ private struct CustomGradientPickerHandle: View {
         cancellables = c
     }
 
-    private func deactivate() {
+    private func deactivate(closePanel: Bool) {
         for cancellable in cancellables {
             cancellable.cancel()
         }
         cancellables.removeAll()
-        NSColorPanel.shared.close()
+        if closePanel && NSColorPanel.sharedColorPanelExists {
+            NSColorPanel.shared.close()
+        }
     }
 }
 

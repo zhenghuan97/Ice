@@ -118,23 +118,27 @@ struct MenuBarAppearancePreviewCanvas: View {
                 }
             }
             HStack {
-                HStack(spacing: 8) {
-                    Image(systemName: "apple.logo")
-                    if !isThumbnail {
-                        Text("Finder").bold()
-                        Text("File")
-                    }
+                if isThumbnail {
+                    leadingItems
+                } else {
+                    leadingItems
+                        .onFrameChange { frame in
+                            if leadingWidth != frame.width {
+                                leadingWidth = frame.width
+                            }
+                        }
                 }
-                .onFrameChange { leadingWidth = $0.width }
                 Spacer()
-                HStack(spacing: 7) {
-                    Image(systemName: "wifi")
-                    Image(systemName: "battery.75percent")
-                    if !isThumbnail {
-                        Text(verbatim: "9:41").monospacedDigit()
-                    }
+                if isThumbnail {
+                    trailingItems
+                } else {
+                    trailingItems
+                        .onFrameChange { frame in
+                            if trailingWidth != frame.width {
+                                trailingWidth = frame.width
+                            }
+                        }
                 }
-                .onFrameChange { trailingWidth = $0.width }
             }
             .font(isThumbnail ? .system(size: 8) : .caption)
             .lineLimit(1)
@@ -145,6 +149,26 @@ struct MenuBarAppearancePreviewCanvas: View {
                 UnevenRoundedRectangle(bottomLeadingRadius: 6, bottomTrailingRadius: 6)
                     .fill(.black)
                     .frame(width: 56, height: 18)
+            }
+        }
+    }
+
+    private var leadingItems: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "apple.logo")
+            if !isThumbnail {
+                Text("Finder").bold()
+                Text("File")
+            }
+        }
+    }
+
+    private var trailingItems: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "wifi")
+            Image(systemName: "battery.75percent")
+            if !isThumbnail {
+                Text(verbatim: "9:41").monospacedDigit()
             }
         }
     }
@@ -178,8 +202,10 @@ struct MenuBarAppearancePreviewCanvas: View {
             return segment(rect, info: configuration.fullShapeInfo)
         case .split:
             let split = configuration.splitShapeInfo
-            let left = rect.divided(atDistance: leadingWidth + 26, from: .minXEdge).slice
-            let right = rect.divided(atDistance: trailingWidth + 26, from: .maxXEdge).slice
+            let effectiveLeadingWidth: CGFloat = isThumbnail ? 16 : leadingWidth
+            let effectiveTrailingWidth: CGFloat = isThumbnail ? 28 : trailingWidth
+            let left = rect.divided(atDistance: effectiveLeadingWidth + 26, from: .minXEdge).slice
+            let right = rect.divided(atDistance: effectiveTrailingWidth + 26, from: .maxXEdge).slice
             if left.intersects(right) {
                 return segment(rect, info: MenuBarFullShapeInfo(leadingEndCap: split.leading.leadingEndCap, trailingEndCap: split.trailing.trailingEndCap))
             }

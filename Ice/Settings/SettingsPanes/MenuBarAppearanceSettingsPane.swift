@@ -11,6 +11,7 @@ struct MenuBarAppearanceSettingsPane: View {
     var body: some View {
         MenuBarAppearanceEditor(location: .settings)
             .environmentObject(appState.appearanceManager)
+            .environmentObject(appState.menuBarManager)
     }
 }
 

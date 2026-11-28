@@ -20,6 +20,12 @@ final class MenuBarSearchPanel: NSPanel {
     /// Storage for internal observers.
     private var cancellables = Set<AnyCancellable>()
 
+    /// Identifier for the active presentation to avoid stale refresh races.
+    private var presentationID = UUID()
+
+    /// Background task refreshing cached items and thumbnails while shown.
+    private var refreshTask: Task<Void, Never>?
+
     /// Monitor for mouse down events.
     private lazy var mouseDownMonitor = UniversalEventMonitor(
         mask: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
@@ -100,10 +106,10 @@ final class MenuBarSearchPanel: NSPanel {
 
         // Important that we set the navigation state before updating the cache.
         appState.navigationState.isSearchPresented = true
-
-        if ScreenCapture.cachedCheckPermissions() {
-            await appState.imageCache.updateCache()
-        }
+        let request = UUID()
+        presentationID = request
+        refreshTask?.cancel()
+        refreshTask = nil
 
         let hostingView = MenuBarSearchHostingView(appState: appState, panel: self)
         hostingView.setFrameSize(hostingView.intrinsicContentSize)
@@ -122,6 +128,19 @@ final class MenuBarSearchPanel: NSPanel {
 
         mouseDownMonitor.start()
         keyDownMonitor.start()
+
+        refreshTask = Task { [weak self, weak appState] in
+            guard let self, let appState else {
+                return
+            }
+            await appState.itemManager.cacheItemsIfNeeded()
+            guard !Task.isCancelled, presentationID == request, isVisible else {
+                return
+            }
+            if ScreenCapture.cachedCheckPermissions() {
+                await appState.imageCache.updateCache()
+            }
+        }
     }
 
     /// Toggles the panel's visibility.
@@ -135,6 +154,9 @@ final class MenuBarSearchPanel: NSPanel {
 
     /// Dismisses the search panel.
     override func close() {
+        presentationID = UUID()
+        refreshTask?.cancel()
+        refreshTask = nil
         super.close()
         contentView = nil
         mouseDownMonitor.stop()

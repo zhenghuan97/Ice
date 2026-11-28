@@ -7,6 +7,8 @@ import SwiftUI
 
 struct MenuBarLayoutSettingsPane: View {
     @EnvironmentObject var appState: AppState
+    @ObservedObject var menuBarManager: MenuBarManager
+    @ObservedObject var advancedSettingsManager: AdvancedSettingsManager
 
     @State private var hasScreenRecordingPermission = true
     @State private var permissionRefresh = UUID()
@@ -15,10 +17,14 @@ struct MenuBarLayoutSettingsPane: View {
         Group {
             if !hasScreenRecordingPermission {
                 missingScreenRecordingPermission
-            } else if appState.menuBarManager.isMenuBarHiddenBySystemUserDefaults {
+            } else if menuBarManager.isMenuBarHiddenBySystemUserDefaults {
                 cannotArrange
             } else {
-                LayoutContent(manager: appState.itemManager)
+                LayoutContent(
+                    manager: appState.itemManager,
+                    menuBarManager: menuBarManager,
+                    advancedSettingsManager: advancedSettingsManager
+                )
             }
         }
         .task(id: permissionRefresh) {
@@ -65,6 +71,8 @@ struct MenuBarLayoutSettingsPane: View {
     private struct LayoutContent: View {
         @EnvironmentObject var appState: AppState
         @ObservedObject var manager: MenuBarItemManager
+        @ObservedObject var menuBarManager: MenuBarManager
+        @ObservedObject var advancedSettingsManager: AdvancedSettingsManager
 
         @State private var isRefreshing = false
         @State private var hasAttemptedRefresh = false
@@ -111,7 +119,7 @@ struct MenuBarLayoutSettingsPane: View {
 
         private var layoutBars: some View {
             ForEach(MenuBarSection.Name.allCases, id: \.self) { name in
-                if name == .alwaysHidden && !appState.settingsManager.advancedSettingsManager.enableAlwaysHiddenSection {
+                if name == .alwaysHidden && !advancedSettingsManager.enableAlwaysHiddenSection {
                     IceGroupBox {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
@@ -122,12 +130,12 @@ struct MenuBarLayoutSettingsPane: View {
                             }
                             Spacer()
                             Button("Enable always-hidden section") {
-                                appState.settingsManager.advancedSettingsManager.enableAlwaysHiddenSection = true
+                                advancedSettingsManager.enableAlwaysHiddenSection = true
                             }
                         }
                     }
-                } else if let section = appState.menuBarManager.section(withName: name), section.isEnabled {
-                    SectionCard(section: section, manager: manager)
+                } else if let section = menuBarManager.section(withName: name), section.isEnabled {
+                    SectionCard(section: section, manager: manager, menuBarManager: menuBarManager)
                         .environmentObject(appState.imageCache)
                 }
             }
@@ -184,7 +192,6 @@ struct MenuBarLayoutSettingsPane: View {
                 defer { isRefreshing = false }
                 await manager.cacheItemsIfNeeded(force: true)
                 await appState.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases)
-                try? await Task.sleep(for: .milliseconds(350))
                 hasAttemptedRefresh = manager.lastCacheError != nil
             }
         }
@@ -193,6 +200,7 @@ struct MenuBarLayoutSettingsPane: View {
     private struct SectionCard: View {
         let section: MenuBarSection
         @ObservedObject var manager: MenuBarItemManager
+        @ObservedObject var menuBarManager: MenuBarManager
 
         private var detail: LocalizedStringKey {
             switch section.name {
@@ -218,6 +226,8 @@ struct MenuBarLayoutSettingsPane: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     LayoutBar(section: section, isEmpty: count == 0)
+                        .environmentObject(menuBarManager)
+                        .environmentObject(manager)
                 }
             }
         }

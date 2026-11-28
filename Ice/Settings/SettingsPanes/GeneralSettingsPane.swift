@@ -8,7 +8,10 @@ import SwiftUI
 
 struct GeneralSettingsPane: View {
     @EnvironmentObject var appState: AppState
+    @ObservedObject var manager: GeneralSettingsManager
+    @State private var launchAtLoginEnabled = false
     @State private var isImportingCustomIceIcon = false
+    @State private var isLoadingCustomIceIcon = false
     @State private var isPresentingError = false
     @State private var presentedError: LocalizedErrorWrapper?
     @State private var isApplyingOffset = false
@@ -29,8 +32,25 @@ struct GeneralSettingsPane: View {
         return languages.first ?? ""
     }
 
-    private var manager: GeneralSettingsManager {
-        appState.settingsManager.generalSettingsManager
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { launchAtLoginEnabled },
+            set: { newValue in
+                let previousValue = launchAtLoginEnabled
+                launchAtLoginEnabled = newValue
+                Task.detached(priority: .userInitiated) {
+                    LaunchAtLogin.isEnabled = newValue
+                    let actualValue = LaunchAtLogin.isEnabled
+                    await MainActor.run {
+                        if launchAtLoginEnabled != actualValue {
+                            launchAtLoginEnabled = actualValue
+                        } else if actualValue != newValue {
+                            launchAtLoginEnabled = previousValue
+                        }
+                    }
+                }
+            }
+        )
     }
 
     private var offsetLabel: Text {
@@ -102,12 +122,32 @@ struct GeneralSettingsPane: View {
                 isPresentingError = false
             }
         }
+        .task {
+            await refreshLaunchAtLoginState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task {
+                await refreshLaunchAtLoginState()
+            }
+        }
     }
 
     @ViewBuilder
     private var launchAtLogin: some View {
-        LaunchAtLogin.Toggle { Text("Launch at login") }
+        Toggle("Launch at login", isOn: launchAtLoginBinding)
             .annotation("Start Ice when you log in to your Mac.")
+    }
+
+    private func refreshLaunchAtLoginState() async {
+        let isEnabled = await Task.detached(priority: .utility) {
+            LaunchAtLogin.isEnabled
+        }.value
+        guard !Task.isCancelled else {
+            return
+        }
+        if launchAtLoginEnabled != isEnabled {
+            launchAtLoginEnabled = isEnabled
+        }
     }
 
     @ViewBuilder
@@ -122,19 +162,34 @@ struct GeneralSettingsPane: View {
             IceIconPickerView(manager: manager) {
                 isImportingCustomIceIcon = true
             }
+            .disabled(isLoadingCustomIceIcon)
             .annotation("Click the preview to choose an icon pair for the collapsed and expanded states.")
             .fileImporter(
                 isPresented: $isImportingCustomIceIcon,
                 allowedContentTypes: [.image]
             ) { result in
-                do {
-                    let url = try result.get()
-                    if url.startAccessingSecurityScopedResource() {
-                        defer { url.stopAccessingSecurityScopedResource() }
-                        let data = try Data(contentsOf: url)
-                        manager.iceIcon = ControlItemImageSet(name: .custom, image: .data(data))
+                switch result {
+                case .success(let url):
+                    isLoadingCustomIceIcon = true
+                    Task {
+                        defer { isLoadingCustomIceIcon = false }
+                        do {
+                            let data = try await Task.detached(priority: .userInitiated) {
+                                let accessed = url.startAccessingSecurityScopedResource()
+                                defer {
+                                    if accessed {
+                                        url.stopAccessingSecurityScopedResource()
+                                    }
+                                }
+                                return try Data(contentsOf: url)
+                            }.value
+                            manager.iceIcon = ControlItemImageSet(name: .custom, image: .data(data))
+                        } catch {
+                            presentedError = LocalizedErrorWrapper(error)
+                            isPresentingError = true
+                        }
                     }
-                } catch {
+                case .failure(let error):
                     presentedError = LocalizedErrorWrapper(error)
                     isPresentingError = true
                 }
@@ -205,7 +260,45 @@ struct GeneralSettingsPane: View {
 
     @ViewBuilder
     private var spacingOptions: some View {
-        IceLabeledContent {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("Menu bar item spacing")
+                    .fixedSize(horizontal: false, vertical: true)
+                BetaBadge()
+                    .fixedSize()
+
+                Spacer(minLength: 8)
+
+                if isApplyingOffset {
+                    ProgressView()
+                        .progressViewStyle(.circular)
+                        .controlSize(.small)
+                        .frame(width: 24, height: 24)
+                } else {
+                    Button {
+                        pendingOffset = 0
+                        confirmsSpacing = true
+                    } label: {
+                        Image(systemName: "arrow.counterclockwise.circle.fill")
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Reset to the default spacing")
+                    .accessibilityLabel("Reset to the default spacing")
+                    .disabled(isApplyingOffset || !isActualOffsetDifferentFromDefault)
+                }
+
+                Button("Apply") {
+                    pendingOffset = tempItemSpacingOffset
+                    confirmsSpacing = true
+                }
+                .fixedSize()
+                .help("Apply the current spacing")
+                .disabled(isApplyingOffset || !hasSpacingSliderValueChanged)
+            }
+            .frame(minHeight: 24)
+
             IceSlider(
                 value: $tempItemSpacingOffset,
                 in: -16...16,
@@ -213,38 +306,8 @@ struct GeneralSettingsPane: View {
             ) {
                 offsetLabel
             }
+            .frame(height: 24)
             .disabled(isApplyingOffset)
-        } label: {
-            IceLabeledContent {
-                Button("Apply") {
-                    pendingOffset = tempItemSpacingOffset
-                    confirmsSpacing = true
-                }
-                .help("Apply the current spacing")
-                .disabled(isApplyingOffset || !hasSpacingSliderValueChanged)
-
-                if isApplyingOffset {
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                        .scaleEffect(0.5)
-                        .frame(width: 15, height: 15)
-                } else {
-                    Button {
-                        pendingOffset = 0
-                        confirmsSpacing = true
-                    } label: {
-                        Image(systemName: "arrow.counterclockwise.circle.fill")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Reset to the default spacing")
-                    .disabled(isApplyingOffset || !isActualOffsetDifferentFromDefault)
-                }
-            } label: {
-                HStack {
-                    Text("Menu bar item spacing")
-                    BetaBadge()
-                }
-            }
         }
         .annotation(
             "Reduce spacing to fit more icons. Applying a change restarts apps with menu bar icons.",
@@ -311,16 +374,20 @@ struct GeneralSettingsPane: View {
     /// Apply menu bar spacing offset.
     private func applyOffset() {
         isApplyingOffset = true
-        tempItemSpacingOffset = pendingOffset
-        manager.itemSpacingOffset = tempItemSpacingOffset
+        let targetOffset = pendingOffset
+        tempItemSpacingOffset = targetOffset
+        appState.spacingManager.offset = Int(targetOffset)
         Task {
+            defer { isApplyingOffset = false }
             do {
                 try await appState.spacingManager.applyOffset()
+                manager.itemSpacingOffset = targetOffset
             } catch {
+                tempItemSpacingOffset = manager.itemSpacingOffset
+                appState.spacingManager.offset = Int(manager.itemSpacingOffset)
                 presentedError = LocalizedErrorWrapper(error)
                 isPresentingError = true
             }
-            isApplyingOffset = false
         }
     }
 

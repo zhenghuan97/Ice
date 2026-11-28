@@ -7,14 +7,9 @@ import SwiftUI
 
 struct AdvancedSettingsPane: View {
     @EnvironmentObject var appState: AppState
-
-    private var menuBarManager: MenuBarManager {
-        appState.menuBarManager
-    }
-
-    private var manager: AdvancedSettingsManager {
-        appState.settingsManager.advancedSettingsManager
-    }
+    @ObservedObject var manager: AdvancedSettingsManager
+    @ObservedObject var generalSettingsManager: GeneralSettingsManager
+    @ObservedObject var permissionsManager: PermissionsManager
 
     private func formattedToSeconds(_ interval: TimeInterval) -> String {
         Duration.seconds(interval).formatted(.units(allowed: [.seconds], width: .wide, fractionalPart: .show(length: interval == interval.rounded() ? 0 : 1)))
@@ -69,7 +64,7 @@ struct AdvancedSettingsPane: View {
         if manager.enableAlwaysHiddenSection {
             Toggle("Always-hidden section can be shown", isOn: manager.bindings.canToggleAlwaysHiddenSection)
                 .annotation {
-                    if appState.settingsManager.generalSettingsManager.showOnClick {
+                    if generalSettingsManager.showOnClick {
                         Text("Option + click one of Ice's menu bar items, or inside an empty area of the menu bar to show the section")
                     } else {
                         Text("Option + click one of Ice's menu bar items to show the section")
@@ -126,30 +121,43 @@ struct AdvancedSettingsPane: View {
 
     @ViewBuilder
     private var allPermissions: some View {
-        ForEach(appState.permissionsManager.allPermissions) { permission in
-            IceLabeledContent {
-                if permission.hasPermission {
-                    Label {
-                        Text("Permission Granted")
-                    } icon: {
-                        Image(systemName: "checkmark.circle")
-                            .foregroundStyle(.green)
-                    }
-                } else {
-                    Button("Grant Permission") {
-                        permission.performRequest()
-                    }
-                }
-            } label: {
-                Text(permission.title)
-            }
-            .frame(height: 22)
+        ForEach(permissionsManager.allPermissions) { permission in
+            PermissionStatusRow(permission: permission)
         }
     }
 }
 
+private struct PermissionStatusRow: View {
+    @ObservedObject var permission: Permission
+
+    var body: some View {
+        IceLabeledContent {
+            if permission.hasPermission {
+                Label {
+                    Text("Permission Granted")
+                } icon: {
+                    Image(systemName: "checkmark.circle")
+                        .foregroundStyle(.green)
+                }
+            } else {
+                Button("Grant Permission") {
+                    permission.performRequest()
+                }
+            }
+        } label: {
+            Text(permission.title)
+        }
+        .frame(height: 22)
+    }
+}
+
 #Preview {
-    AdvancedSettingsPane()
-        .fixedSize()
-        .environmentObject(AppState())
+    let appState = AppState()
+    return AdvancedSettingsPane(
+        manager: appState.settingsManager.advancedSettingsManager,
+        generalSettingsManager: appState.settingsManager.generalSettingsManager,
+        permissionsManager: appState.permissionsManager
+    )
+    .fixedSize()
+    .environmentObject(appState)
 }

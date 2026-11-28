@@ -77,15 +77,14 @@ final class IceBarColorManager: ObservableObject {
                 guard
                     let self,
                     let iceBarPanel,
+                    iceBarPanel.isVisible,
                     let screen = iceBarPanel.screen,
                     supportsColorSampling(on: screen)
                 else {
                     return
                 }
                 refreshWindowImage(for: screen)
-                if iceBarPanel.isVisible {
-                    updateColorInfo(with: iceBarPanel.frame, screen: screen)
-                }
+                updateColorInfo(with: iceBarPanel.frame, screen: screen)
             }
             .store(in: &c)
         }
@@ -194,6 +193,13 @@ final class IceBarColorManager: ObservableObject {
             source = .menuBarWindow
         }
         colorInfo = MenuBarAverageColorInfo(color: averageColor, source: source)
+    }
+
+    @MainActor
+    func seedColorInfoIfNeeded(_ info: MenuBarAverageColorInfo?) {
+        if colorInfo == nil, let info {
+            colorInfo = info
+        }
     }
 
     @MainActor

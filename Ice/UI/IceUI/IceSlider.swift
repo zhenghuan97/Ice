@@ -6,7 +6,7 @@
 import CompactSlider
 import SwiftUI
 
-struct IceSlider<Value: BinaryFloatingPoint, ValueLabel: View, ValueLabelSelectability: TextSelectability>: View {
+struct IceSlider<Value: BinaryFloatingPoint, ValueLabel: View, ValueLabelSelectability: TextSelectability>: View where Value.Stride: BinaryFloatingPoint {
     private let value: Binding<Value>
     private let bounds: ClosedRange<Value>
     private let step: Value
@@ -56,5 +56,16 @@ struct IceSlider<Value: BinaryFloatingPoint, ValueLabel: View, ValueLabelSelecta
                 .textSelection(valueLabelSelectability)
         }
         .compactSliderDisabledHapticFeedback(true)
+        .accessibilityRepresentation {
+            if step > 0 {
+                Slider(value: value, in: bounds, step: Value.Stride(step)) {
+                    valueLabel
+                }
+            } else {
+                Slider(value: value, in: bounds) {
+                    valueLabel
+                }
+            }
+        }
     }
 }

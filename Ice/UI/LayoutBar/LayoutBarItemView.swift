@@ -217,12 +217,23 @@ final class LayoutBarItemView: NSView {
         return menu
     }
 
+    private func presentAlert(_ alert: NSAlert) {
+        if let hostWindow = window ?? appState?.settingsWindow {
+            guard hostWindow.attachedSheet == nil else {
+                return
+            }
+            alert.beginSheetModal(for: hostWindow, completionHandler: nil)
+        } else {
+            alert.runModal()
+        }
+    }
+
     @objc private func selectSection(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? MenuBarSection.Name else {
             return
         }
         if isUnresponsive {
-            provideAlertForUnresponsiveItem().runModal()
+            presentAlert(provideAlertForUnresponsiveItem())
             return
         }
         move(to: name)
@@ -250,14 +261,7 @@ final class LayoutBarItemView: NSView {
                 appState.itemManager.removeTempShownItemFromCache(with: item.info)
             } catch {
                 Logger.layoutBar.error("Error moving menu bar item: \(error)")
-                let alert = NSAlert(error: error)
-                if #available(macOS 26.0, *), !item.hasRealWindowID {
-                    if let settingsWindow = appState.settingsWindow, settingsWindow.attachedSheet == nil {
-                        alert.beginSheetModal(for: settingsWindow, completionHandler: nil)
-                    }
-                } else {
-                    alert.runModal()
-                }
+                presentAlert(NSAlert(error: error))
             }
         }
     }
@@ -269,14 +273,12 @@ final class LayoutBarItemView: NSView {
         }
 
         guard isEnabled else {
-            let alert = provideAlertForDisabledItem()
-            alert.runModal()
+            presentAlert(provideAlertForDisabledItem())
             return
         }
 
         guard !isUnresponsive else {
-            let alert = provideAlertForUnresponsiveItem()
-            alert.runModal()
+            presentAlert(provideAlertForUnresponsiveItem())
             return
         }
 

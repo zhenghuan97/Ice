@@ -6,12 +6,8 @@
 import SwiftUI
 
 struct AboutSettingsPane: View {
-    @EnvironmentObject var appState: AppState
+    @ObservedObject var updatesManager: UpdatesManager
     @Environment(\.openURL) private var openURL
-
-    private var updatesManager: UpdatesManager {
-        appState.updatesManager
-    }
 
     private var acknowledgementsURL: URL {
         // swiftlint:disable:next force_unwrapping

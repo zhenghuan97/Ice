@@ -6,13 +6,11 @@
 import SwiftUI
 
 struct HotkeysSettingsPane: View {
-    @EnvironmentObject var appState: AppState
+    @ObservedObject var hotkeySettingsManager: HotkeySettingsManager
+    @ObservedObject var menuBarManager: MenuBarManager
+    @ObservedObject var advancedSettingsManager: AdvancedSettingsManager
 
     @StateObject private var recorder = HotkeyRecorderModel()
-
-    private var hotkeySettingsManager: HotkeySettingsManager {
-        appState.settingsManager.hotkeySettingsManager
-    }
 
     var body: some View {
         IceForm {
@@ -64,7 +62,13 @@ struct HotkeysSettingsPane: View {
 
     @ViewBuilder
     private func hotkeyRecorder(forSection name: MenuBarSection.Name) -> some View {
-        if appState.menuBarManager.section(withName: name)?.isEnabled == true {
+        let isEnabled = switch name {
+        case .alwaysHidden:
+            advancedSettingsManager.enableAlwaysHiddenSection && menuBarManager.section(withName: name)?.isEnabled == true
+        case .visible, .hidden:
+            menuBarManager.section(withName: name)?.isEnabled == true
+        }
+        if isEnabled {
             if case .hidden = name {
                 hotkeyRecorder(forAction: .toggleHiddenSection)
             } else if case .alwaysHidden = name {

@@ -15,7 +15,7 @@ struct SettingsView: View {
 
     @State private var hasAccessibility = true
     @State private var hasScreenRecording = true
-    @State private var permissionCheck: Task<Void, Never>?
+    @StateObject private var permissionRefreshController = PermissionRefreshController()
 
     private static let pages: [SettingsNavigationIdentifier] = [.general, .menuBarLayout, .menuBarAppearance, .hotkeys, .advanced, .about]
 
@@ -59,18 +59,9 @@ struct SettingsView: View {
         NavigationSplitView {
             sidebar
         } detail: {
-            ZStack {
-                ForEach(Self.pages, id: \.self) { page in
-                    let selected = page == navigationState.settingsNavigationIdentifier
-                    detailView(for: page)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .opacity(selected ? 1 : 0)
-                        .allowsHitTesting(selected)
-                        .accessibilityHidden(!selected)
-                        .zIndex(selected ? 1 : 0)
-                }
-            }
-            .animation(nil, value: navigationState.settingsNavigationIdentifier)
+            detailView(for: navigationState.settingsNavigationIdentifier)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(nil, value: navigationState.settingsNavigationIdentifier)
         }
         .navigationTitle(navigationState.settingsNavigationIdentifier.localized)
         .task(id: navigationState.settingsNavigationIdentifier) {
@@ -110,24 +101,25 @@ struct SettingsView: View {
             .padding(.vertical, 6)
             .padding(.leading, 12)
         }
-        .onAppear(perform: refreshPermissions)
+        .onAppear {
+            refreshPermissions(force: true)
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            refreshPermissions()
+            refreshPermissions(force: false)
         }
         .removeSidebarToggle()
         .navigationSplitViewColumnWidth(sidebarWidth)
     }
 
-    private func refreshPermissions() {
-        permissionCheck?.cancel()
-        permissionCheck = Task {
-            let status = await Task.detached(priority: .utility) {
-                (checkIsProcessTrusted(), ScreenCapture.cachedCheckPermissions(reset: true))
-            }.value
-            guard !Task.isCancelled else {
-                return
+    private func refreshPermissions(force: Bool) {
+        let shouldForce = force || !hasAccessibility || !hasScreenRecording
+        permissionRefreshController.refresh(force: shouldForce) { accessibility, screenRecording in
+            if hasAccessibility != accessibility {
+                hasAccessibility = accessibility
             }
-            (hasAccessibility, hasScreenRecording) = status
+            if hasScreenRecording != screenRecording {
+                hasScreenRecording = screenRecording
+            }
         }
     }
 
@@ -168,8 +160,12 @@ struct SettingsView: View {
     }
 
     private func select(_ identifier: SettingsNavigationIdentifier) {
-        sidebarFocused = true
-        navigationState.settingsNavigationIdentifier = identifier
+        if !sidebarFocused {
+            sidebarFocused = true
+        }
+        if navigationState.settingsNavigationIdentifier != identifier {
+            navigationState.settingsNavigationIdentifier = identifier
+        }
     }
 
     private struct SidebarClickTarget: NSViewRepresentable {
@@ -215,17 +211,28 @@ struct SettingsView: View {
     private func detailView(for page: SettingsNavigationIdentifier) -> some View {
         switch page {
         case .general:
-            GeneralSettingsPane()
+            GeneralSettingsPane(manager: appState.settingsManager.generalSettingsManager)
         case .menuBarLayout:
-            MenuBarLayoutSettingsPane()
+            MenuBarLayoutSettingsPane(
+                menuBarManager: appState.menuBarManager,
+                advancedSettingsManager: appState.settingsManager.advancedSettingsManager
+            )
         case .menuBarAppearance:
             MenuBarAppearanceSettingsPane()
         case .hotkeys:
-            HotkeysSettingsPane()
+            HotkeysSettingsPane(
+                hotkeySettingsManager: appState.settingsManager.hotkeySettingsManager,
+                menuBarManager: appState.menuBarManager,
+                advancedSettingsManager: appState.settingsManager.advancedSettingsManager
+            )
         case .advanced:
-            AdvancedSettingsPane()
+            AdvancedSettingsPane(
+                manager: appState.settingsManager.advancedSettingsManager,
+                generalSettingsManager: appState.settingsManager.generalSettingsManager,
+                permissionsManager: appState.permissionsManager
+            )
         case .about:
-            AboutSettingsPane()
+            AboutSettingsPane(updatesManager: appState.updatesManager)
         }
     }
 
@@ -284,6 +291,34 @@ struct SettingsView: View {
         case .hotkeys: .systemSymbol("keyboard")
         case .advanced: .systemSymbol("gearshape.2")
         case .about: .assetCatalog(.iceCubeStroke)
+        }
+    }
+}
+
+@MainActor
+private final class PermissionRefreshController: ObservableObject {
+    private var task: Task<Void, Never>?
+    private var lastRefreshDate = Date.distantPast
+
+    deinit {
+        task?.cancel()
+    }
+
+    func refresh(force: Bool, onUpdate: @escaping (Bool, Bool) -> Void) {
+        let now = Date.now
+        guard force || now.timeIntervalSince(lastRefreshDate) >= 2 else {
+            return
+        }
+        lastRefreshDate = now
+        task?.cancel()
+        task = Task {
+            let status = await Task.detached(priority: .utility) {
+                (checkIsProcessTrusted(), ScreenCapture.cachedCheckPermissions(reset: true))
+            }.value
+            guard !Task.isCancelled else {
+                return
+            }
+            onUpdate(status.0, status.1)
         }
     }
 }

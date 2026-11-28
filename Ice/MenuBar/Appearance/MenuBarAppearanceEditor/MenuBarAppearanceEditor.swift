@@ -13,6 +13,7 @@ struct MenuBarAppearanceEditor: View {
 
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var appearanceManager: MenuBarAppearanceManager
+    @EnvironmentObject var menuBarManager: MenuBarManager
 
     @State private var confirmsReset = false
 
@@ -66,7 +67,7 @@ struct MenuBarAppearanceEditor: View {
 
     @ViewBuilder
     private var stackBody: some View {
-        if appState.menuBarManager.isMenuBarHiddenBySystemUserDefaults {
+        if menuBarManager.isMenuBarHiddenBySystemUserDefaults {
             cannotEdit
         } else {
             mainForm
@@ -121,7 +122,7 @@ struct MenuBarAppearanceEditor: View {
                 }
             }
             if
-                !appState.menuBarManager.isMenuBarHiddenBySystemUserDefaults,
+                !menuBarManager.isMenuBarHiddenBySystemUserDefaults,
                 appearanceManager.configuration != .defaultConfiguration
             {
                 Button("Reset") {
@@ -158,6 +159,10 @@ struct MenuBarAppearanceEditor: View {
                 previewsSystemBar = false
                 appearanceManager.previewConfiguration = nil
             }
+            if NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible {
+                NSColorPanel.shared.close()
+            }
+            appearanceManager.flushConfiguration()
         }
     }
 

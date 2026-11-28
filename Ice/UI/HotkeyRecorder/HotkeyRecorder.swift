@@ -37,6 +37,8 @@ struct HotkeyRecorder: View {
                     Image(systemName: isRecording ? "escape" : (hotkey.keyCombination == nil ? "record.circle" : "xmark.circle.fill"))
                         .frame(width: 24, height: 24)
                 }
+                .accessibilityLabel(actionButtonAccessibilityLabel)
+                .help(actionButtonAccessibilityLabel)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -48,6 +50,16 @@ struct HotkeyRecorder: View {
                     .strokeBorder(Color.accentColor.opacity(isRecording ? 0.65 : 0))
                     .allowsHitTesting(false)
             }
+        }
+    }
+
+    private var actionButtonAccessibilityLabel: LocalizedStringKey {
+        if isRecording {
+            "Cancel recording"
+        } else if hotkey.keyCombination == nil {
+            "Record hotkey"
+        } else {
+            "Clear hotkey"
         }
     }
 

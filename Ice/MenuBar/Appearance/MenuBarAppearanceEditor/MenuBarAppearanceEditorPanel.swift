@@ -103,6 +103,7 @@ private final class MenuBarAppearanceEditorPopover: NSPopover {
             )
             .environmentObject(appState)
             .environmentObject(appState.appearanceManager)
+            .environmentObject(appState.menuBarManager)
         }
     }
 

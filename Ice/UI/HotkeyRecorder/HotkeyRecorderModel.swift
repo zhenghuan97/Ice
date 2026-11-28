@@ -3,6 +3,7 @@
 //  Ice
 //
 
+import Combine
 import SwiftUI
 
 @MainActor
@@ -19,13 +20,18 @@ final class HotkeyRecorderModel: ObservableObject {
 
     private var bindings = [Hotkey]()
     private var suspended = [Hotkey]()
+    private var monitor: LocalEventMonitor?
+    private var resignActiveCancellable: AnyCancellable?
+    private var timeoutTask: Task<Void, Never>?
 
-    private lazy var monitor = LocalEventMonitor(mask: .keyDown) { [weak self] event in
-        guard let self, let recording else {
-            return event
+    deinit {
+        monitor?.stop()
+        resignActiveCancellable?.cancel()
+        timeoutTask?.cancel()
+        let hotkeysToRestore = suspended
+        if !hotkeysToRestore.isEmpty {
+            hotkeysToRestore.forEach { $0.enable() }
         }
-        handleKeyDown(event, for: recording)
-        return nil
     }
 
     func startRecording(_ hotkey: Hotkey, among bindings: [Hotkey]) {
@@ -35,14 +41,42 @@ final class HotkeyRecorderModel: ObservableObject {
         suspended = bindings.filter(\.isEnabled)
         suspended.forEach { $0.disable() }
         recording = hotkey
-        monitor.start()
+
+        let localMonitor = LocalEventMonitor(mask: .keyDown) { [weak self] event in
+            guard let self, let recording else {
+                return event
+            }
+            handleKeyDown(event, for: recording)
+            return nil
+        }
+        monitor = localMonitor
+        localMonitor.start()
+
+        resignActiveCancellable = NotificationCenter.default
+            .publisher(for: NSApplication.didResignActiveNotification)
+            .sink { [weak self] _ in
+                self?.stopRecording()
+            }
+
+        timeoutTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled else {
+                return
+            }
+            self?.stopRecording()
+        }
     }
 
     func stopRecording() {
         guard recording != nil else {
             return
         }
-        monitor.stop()
+        monitor?.stop()
+        monitor = nil
+        resignActiveCancellable?.cancel()
+        resignActiveCancellable = nil
+        timeoutTask?.cancel()
+        timeoutTask = nil
         suspended.forEach { $0.enable() }
         suspended.removeAll()
         bindings.removeAll()

@@ -381,6 +381,16 @@
         }
       }
     },
+    "Cancel recording" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消录制"
+          }
+        }
+      }
+    },
     "Changes appear here immediately and apply to the menu bar at the top of your screen." : {
       "localizations" : {
         "zh-Hans" : {
@@ -457,6 +467,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选取图像…"
+          }
+        }
+      }
+    },
+    "Clear hotkey" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除快捷键"
           }
         }
       }
@@ -1902,6 +1922,16 @@
       }
     },
     "Record Hotkey" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制快捷键"
+          }
+        }
+      }
+    },
+    "Record hotkey" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {

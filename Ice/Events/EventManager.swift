@@ -184,26 +184,22 @@ extension EventManager {
             return
         }
 
-        Task {
-            // Short delay helps the toggle action feel more natural.
-            try? await Task.sleep(for: .milliseconds(50))
-            if #available(macOS 26.0, *), isAXInteractionActive || isMouseInsideNativeOverflowButton {
-                return
-            }
+        if #available(macOS 26.0, *), isAXInteractionActive || isMouseInsideNativeOverflowButton {
+            return
+        }
 
-            if NSEvent.modifierFlags == .control {
-                handleShowRightClickMenu()
-            } else if
-                NSEvent.modifierFlags == .option,
-                appState.settingsManager.advancedSettingsManager.canToggleAlwaysHiddenSection
-            {
-                if let alwaysHiddenSection = appState.menuBarManager.section(withName: .alwaysHidden) {
-                    alwaysHiddenSection.toggle()
-                }
-            } else {
-                if let hiddenSection = appState.menuBarManager.section(withName: .hidden) {
-                    hiddenSection.toggle()
-                }
+        if NSEvent.modifierFlags == .control {
+            handleShowRightClickMenu()
+        } else if
+            NSEvent.modifierFlags == .option,
+            appState.settingsManager.advancedSettingsManager.canToggleAlwaysHiddenSection
+        {
+            if let alwaysHiddenSection = appState.menuBarManager.section(withName: .alwaysHidden) {
+                alwaysHiddenSection.toggle()
+            }
+        } else {
+            if let hiddenSection = appState.menuBarManager.section(withName: .hidden) {
+                hiddenSection.toggle()
             }
         }
     }
@@ -404,37 +400,45 @@ extension EventManager {
 
         // Only continue if we have a hidden section (we should).
         guard let hiddenSection = appState.menuBarManager.section(withName: .hidden) else {
+            cancelPendingHover()
             return
         }
 
+        let shouldShow = hiddenSection.isHidden
+        let eligible = shouldShow ? isMouseInsideEmptyMenuBarSpace : !isMouseInsideMenuBar && !isMouseInsideIceBar
+        guard eligible else {
+            cancelPendingHover()
+            return
+        }
+        guard pendingHoverAction != shouldShow else {
+            return
+        }
+
+        cancelPendingHover()
+        pendingHoverAction = shouldShow
         let delay = appState.settingsManager.advancedSettingsManager.showOnHoverDelay
 
-        Task {
-            if hiddenSection.isHidden {
-                guard self.isMouseInsideEmptyMenuBarSpace else {
-                    return
-                }
-                try? await Task.sleep(for: .seconds(delay))
-                // Make sure the mouse is still inside.
-                guard self.isMouseInsideEmptyMenuBarSpace else {
-                    return
-                }
+        hoverTask = Task { [weak self, weak hiddenSection] in
+            do {
+                try await Task.sleep(for: .seconds(delay))
+            } catch {
+                return
+            }
+            guard let self else {
+                return
+            }
+            defer { cancelPendingHover() }
+            guard
+                let hiddenSection,
+                hiddenSection.isHidden == shouldShow,
+                appState.settingsManager.generalSettingsManager.showOnHover,
+                !appState.isShowOnHoverPrevented
+            else {
+                return
+            }
+            if shouldShow && isMouseInsideEmptyMenuBarSpace {
                 hiddenSection.show()
-            } else {
-                guard
-                    !self.isMouseInsideMenuBar,
-                    !self.isMouseInsideIceBar
-                else {
-                    return
-                }
-                try? await Task.sleep(for: .seconds(delay))
-                // Make sure the mouse is still outside.
-                guard
-                    !self.isMouseInsideMenuBar,
-                    !self.isMouseInsideIceBar
-                else {
-                    return
-                }
+            } else if !shouldShow && !isMouseInsideMenuBar && !isMouseInsideIceBar {
                 hiddenSection.hide()
             }
         }
