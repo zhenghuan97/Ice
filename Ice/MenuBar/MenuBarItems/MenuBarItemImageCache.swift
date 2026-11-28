@@ -261,6 +261,7 @@ final class MenuBarItemImageCache: ObservableObject {
                 await appState.itemManager.cacheItemsIfNeeded()
             }
             let currentItems = appState.itemManager.itemCache.allItems.filter { !$0.hasRealWindowID }
+            let liveFrames = Dictionary(uniqueKeysWithValues: provider.items.map { ($0.windowID, $0.frame) })
             let currentFrames = provider.imageCaptureFrames()
             let overflowStayedInPlace = capturedOverflowButtons == provider.overflowButtonFrames
             let activeKeys = Set(currentItems.map(\.info))
@@ -275,7 +276,7 @@ final class MenuBarItemImageCache: ObservableObject {
                 var results = [MenuBarItemInfo: (image: CGImage, scale: CGFloat, isReal: Bool)]()
                 for item in currentItems {
                     if
-                        overflowStayedInPlace, let capture, let frame = item.axFrame,
+                        overflowStayedInPlace, let capture, let frame = liveFrames[item.windowID],
                         frame == capturedFrames[item.windowID],
                         frame == currentFrames[item.windowID],
                         let image = Self.completeMenuBarImage(in: capture, at: frame)
@@ -322,8 +323,26 @@ final class MenuBarItemImageCache: ObservableObject {
     }
 
     private static func applicationIcon(for item: MenuBarItem, scale: CGFloat) -> CGImage? {
-        let icon = item.owningApplication?.icon ??
-            NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: nil)
+        let bundle = item.owningApplication?.bundleIdentifier
+        let symbol: String? = switch item.axIdentifier ?? bundle {
+        case "com.apple.menuextra.now-playing": "play.circle.fill"
+        case "com.apple.menuextra.wifi": "wifi"
+        case "com.apple.menuextra.battery": "battery.100"
+        case "com.apple.menuextra.controlcenter": "switch.2"
+        case "com.apple.menuextra.clock": "clock"
+        default:
+            switch bundle {
+            case "com.apple.TextInputMenuAgent": "globe"
+            case "com.apple.campo": "magnifyingglass"
+            case "com.apple.MenuBarAgent", "com.apple.controlcenter", "com.apple.systemuiserver": "menubar.rectangle"
+            default: nil
+            }
+        }
+        let icon = if let symbol {
+            NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        } else {
+            item.owningApplication?.icon ?? NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: nil)
+        }
         let side = Int((20 * scale).rounded())
         guard
             let icon,

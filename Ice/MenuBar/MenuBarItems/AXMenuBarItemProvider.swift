@@ -364,7 +364,11 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
             guard
                 frame.width >= 12,
                 let display = displays.first(where: { $0.bounds.contains(frame) }),
-                display.notch.map({ frame.minX >= $0.maxX + 2 }) ?? true,
+                display.notch.map({
+                    frame.minX >= $0.maxX + 2 || (frame.maxX <= $0.minX - 2 && buttons.contains {
+                        $0.isExpanded == true && display.bounds.contains($0.frame)
+                    })
+                }) ?? true,
                 !excluded.contains(where: { $0.intersects(frame) })
             else {
                 continue

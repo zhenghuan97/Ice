@@ -491,7 +491,8 @@ extension MenuBarItemManager {
             let isInitialScan = !hasInitialAXSnapshot
             if force || cachedAXItems != items || needsAXPublication {
                 cachedAXItems = items
-                needsAXPublication = isPerformingAXInteraction || appState.menuBarManager.isViewingNativeOverflow
+                needsAXPublication = isPerformingAXInteraction || appState.menuBarManager.isViewingNativeOverflow ||
+                    AXMenuBarItemProvider.shared.hasExpandedOverflow
                 if !needsAXPublication {
                     applyAXItems(items)
                 }

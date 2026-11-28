@@ -37,6 +37,7 @@ final class MenuBarManager: ObservableObject {
 
     private var nativeOverflowObservation: Task<Void, Never>?
     private(set) var isViewingNativeOverflow = false
+    private(set) var nativeOverflowDividerLength: CGFloat = 0
 
     @available(macOS 26.0, *)
     func observeNativeOverflow() {
@@ -46,6 +47,8 @@ final class MenuBarManager: ObservableObject {
         nativeOverflowObservation = Task {
             defer { nativeOverflowObservation = nil }
             var closedSamples = 0
+            var dividerLimit: CGFloat = .infinity
+            var dividerUpdatedAt = Date.distantPast
             while !Task.isCancelled {
                 let frames = await AXMenuBarItemProvider.shared.expandedOverflowFrames()
                 if appState?.itemManager.isPerformingAXInteraction == true {
@@ -60,7 +63,25 @@ final class MenuBarManager: ObservableObject {
                     }
                 } else {
                     closedSamples = 0
-                    setViewingNativeOverflow(true)
+                    if isViewingNativeOverflow, nativeOverflowDividerLength > 0, Date.now.timeIntervalSince(dividerUpdatedAt) >= 0.5, Date.now.timeIntervalSince(dividerUpdatedAt) < 1.2 {
+                        await appState?.itemManager.cacheItemsIfNeeded()
+                        if
+                            let divider = AXMenuBarItemProvider.shared.items.first(where: { $0.info == .hiddenControlItem }),
+                            let screen = NSScreen.screens.first(where: { screen in
+                                frames.contains(where: CGDisplayBounds(screen.displayID).contains)
+                            }),
+                            let rightArea = screen.auxiliaryTopRightArea,
+                            divider.frame.width > 4, divider.frame.minX < rightArea.minX
+                        {
+                            // MenuBarAgent can reject the estimated capacity and move the whole divider to the left.
+                            dividerLimit = floor(nativeOverflowDividerLength / 2)
+                        }
+                    }
+                    let width = min(dividerLimit, overflowDividerLength(for: frames))
+                    if !isViewingNativeOverflow || abs(width - nativeOverflowDividerLength) > 1 {
+                        dividerUpdatedAt = .now
+                        setViewingNativeOverflow(true, dividerLength: width)
+                    }
                 }
                 try? await Task.sleep(for: .milliseconds(isViewingNativeOverflow ? 180 : 40))
             }
@@ -68,20 +89,53 @@ final class MenuBarManager: ObservableObject {
     }
 
     @available(macOS 26.0, *)
-    private func setViewingNativeOverflow(_ viewing: Bool) {
-        guard viewing != isViewingNativeOverflow else {
+    private func overflowDividerLength(for buttons: [CGRect]) -> CGFloat {
+        guard let appState else {
+            return 0
+        }
+        let visibleItems = appState.itemManager.itemCache[.visible]
+        for screen in NSScreen.screens {
+            let bounds = CGDisplayBounds(screen.displayID)
+            guard
+                let rightArea = screen.auxiliaryTopRightArea,
+                let button = buttons.first(where: bounds.contains),
+                let firstVisibleX = visibleItems.lazy.filter({
+                    !$0.isOverflowed && $0.frame.minX >= rightArea.minX && bounds.contains($0.frame)
+                }).map(\.frame.minX).min()
+            else {
+                continue
+            }
+            // Reserve the chevron, the leading inset of the right-side group and the divider's system padding.
+            let reservedWidth = button.width + 65
+            return max(0, floor(firstVisibleX - rightArea.minX - reservedWidth))
+        }
+        return 0
+    }
+
+    @available(macOS 26.0, *)
+    private func setViewingNativeOverflow(_ viewing: Bool, dividerLength: CGFloat = 0) {
+        guard viewing != isViewingNativeOverflow || abs(dividerLength - nativeOverflowDividerLength) > 1 else {
             return
         }
+        let changedVisibility = viewing != isViewingNativeOverflow
         isViewingNativeOverflow = viewing
+        nativeOverflowDividerLength = dividerLength
         Logger.menuBarManager.info("Native menu bar overflow is \(viewing ? "open" : "closed"); updating Ice dividers")
         for section in sections where section.controlItem.isSectionDivider {
             let control = section.controlItem
             control.updateModernLength(isVisible: control.isVisible, state: control.state)
         }
-        if !viewing {
+        if changedVisibility {
             Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(180))
-                await self?.appState?.itemManager.cacheItemsIfNeeded()
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, isViewingNativeOverflow == viewing else {
+                    return
+                }
+                if viewing {
+                    await appState?.imageCache.updateCache()
+                } else {
+                    await appState?.itemManager.cacheItemsIfNeeded()
+                }
             }
         }
     }
