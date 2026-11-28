@@ -251,11 +251,13 @@ struct SettingsView: View {
                 .frame(width: sidebarIconSize + 4, height: sidebarIconSize)
             Text(identifier.localized)
                 .font(.system(size: sidebarItemFontSize))
+                .lineLimit(1)
+                .minimumScaleFactor(0.88)
             Spacer(minLength: 0)
             if identifier == .menuBarLayout, let hint = menuBarLayoutPermissionHint {
-                statusDot(hint)
+                statusDot(hint, highlighted: selected && controlActiveState != .inactive)
             } else if identifier == .menuBarAppearance && !hasScreenRecording {
-                statusDot("Screen Recording permission is needed to edit the menu bar’s appearance.")
+                statusDot("Screen Recording permission is needed to edit the menu bar’s appearance.", highlighted: selected && controlActiveState != .inactive)
             }
         }
         .frame(height: sidebarItemHeight)
@@ -274,9 +276,9 @@ struct SettingsView: View {
         }
     }
 
-    private func statusDot(_ hint: LocalizedStringKey) -> some View {
+    private func statusDot(_ hint: LocalizedStringKey, highlighted: Bool) -> some View {
         Circle()
-            .fill(.orange.opacity(0.8))
+            .fill(highlighted ? Color.white.opacity(0.92) : Color.orange.opacity(0.92))
             .frame(width: 7, height: 7)
             .padding(3)
             .help(Text(hint))

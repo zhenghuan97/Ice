@@ -19,7 +19,7 @@ struct SectionedList<ItemID: Hashable>: View {
 
     @State private var itemFrames = [ItemID: CGRect]()
     @State private var scrollIndicatorsFlashTrigger = 0
-    @State private var hostWindow: NSWindow?
+    @State private var hostWindowBox = WeakWindowBox()
 
     let alternateAction: ((ItemID) -> Void)?
     let spacing: CGFloat
@@ -88,11 +88,11 @@ struct SectionedList<ItemID: Hashable>: View {
                 }
             }
         }
-        .readWindow(window: $hostWindow)
+        .readWindow(into: hostWindowBox)
         .scrollIndicatorsFlash(trigger: scrollIndicatorsFlashTrigger)
         .localEventMonitor(mask: .keyDown) { event in
             guard
-                let hostWindow,
+                let hostWindow = hostWindowBox.window,
                 event.window === hostWindow,
                 hostWindow.isVisible,
                 hostWindow.isKeyWindow
@@ -137,6 +137,9 @@ struct SectionedList<ItemID: Hashable>: View {
         }
         .task {
             scrollIndicatorsFlashTrigger += 1
+        }
+        .onDisappear {
+            hostWindowBox.window = nil
         }
     }
 
@@ -236,14 +239,14 @@ private struct SectionedListItemView<ItemID: Hashable>: View {
         ZStack {
             if isSelected {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.accentColor.opacity(colorScheme == .dark ? 0.30 : 0.16))
+                    .fill(Color.accentColor.opacity(colorScheme == .dark ? 0.32 : 0.16))
                     .overlay {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(Color.accentColor.opacity(colorScheme == .dark ? 0.52 : 0.34), lineWidth: 1)
+                            .strokeBorder(Color.accentColor.opacity(colorScheme == .dark ? 0.58 : 0.36), lineWidth: 1)
                     }
             } else if item.isSelectable && isHovering {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05))
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.1 : 0.05))
             }
             item.content
         }

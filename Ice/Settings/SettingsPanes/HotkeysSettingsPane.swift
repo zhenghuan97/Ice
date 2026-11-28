@@ -11,7 +11,7 @@ struct HotkeysSettingsPane: View {
     @ObservedObject var advancedSettingsManager: AdvancedSettingsManager
 
     @StateObject private var recorder = HotkeyRecorderModel()
-    @State private var hostWindow: NSWindow?
+    @State private var hostWindowBox = WeakWindowBox()
 
     var body: some View {
         IceForm {
@@ -32,14 +32,15 @@ struct HotkeysSettingsPane: View {
                 hotkeyRecorder(forAction: .toggleApplicationMenus)
             }
         }
-        .readWindow(window: $hostWindow)
+        .readWindow(into: hostWindowBox)
         .onDisappear {
             recorder.stopRecording(clearFeedback: true)
+            hostWindowBox.window = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
             guard
                 let window = notification.object as? NSWindow,
-                hostWindow == nil || window === hostWindow
+                hostWindowBox.window == nil || window === hostWindowBox.window
             else {
                 return
             }
@@ -48,7 +49,7 @@ struct HotkeysSettingsPane: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             guard
                 let window = notification.object as? NSWindow,
-                hostWindow == nil || window === hostWindow
+                hostWindowBox.window == nil || window === hostWindowBox.window
             else {
                 return
             }

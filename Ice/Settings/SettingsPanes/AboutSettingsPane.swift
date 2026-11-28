@@ -7,6 +7,7 @@ import SwiftUI
 
 struct AboutSettingsPane: View {
     @ObservedObject var updatesManager: UpdatesManager
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
 
     private var acknowledgementsURL: URL {
@@ -75,7 +76,7 @@ struct AboutSettingsPane: View {
 
                     Text(Constants.copyrightString)
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,11 +127,11 @@ struct AboutSettingsPane: View {
 
     @ViewBuilder
     private var bottomBar: some View {
-        HStack {
+        HStack(spacing: 4) {
             Button("Quit Ice") {
                 NSApp.terminate(nil)
             }
-            Spacer()
+            Spacer(minLength: 4)
             Button("Acknowledgements") {
                 NSWorkspace.shared.open(acknowledgementsURL)
             }
@@ -144,9 +145,18 @@ struct AboutSettingsPane: View {
                 openURL(donateURL)
             }
         }
-        .padding(8)
+        .lineLimit(1)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .buttonStyle(HoverPillButtonStyle())
-        .background(.quinary, in: Capsule(style: .circular))
+        .background(
+            colorScheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.03),
+            in: Capsule(style: .circular)
+        )
+        .overlay {
+            Capsule(style: .circular)
+                .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.16 : 0.1), lineWidth: 0.5)
+        }
         .frame(height: 40)
     }
 }

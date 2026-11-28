@@ -69,6 +69,7 @@ struct MenuBarLayoutSettingsPane: View {
     }
 
     private struct LayoutContent: View {
+        @Environment(\.colorScheme) private var colorScheme
         @EnvironmentObject var appState: AppState
         @ObservedObject var manager: MenuBarItemManager
         @ObservedObject var menuBarManager: MenuBarManager
@@ -133,6 +134,7 @@ struct MenuBarLayoutSettingsPane: View {
                     }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
                     .help("Dismiss")
@@ -143,22 +145,28 @@ struct MenuBarLayoutSettingsPane: View {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
             .overlay {
                 RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(.primary.opacity(0.1), lineWidth: 0.5)
+                    .strokeBorder(
+                        feedback.isError
+                            ? Color.orange.opacity(colorScheme == .dark ? 0.45 : 0.3)
+                            : Color.primary.opacity(colorScheme == .dark ? 0.2 : 0.12),
+                        lineWidth: feedback.isError ? 1 : 0.5
+                    )
             }
-            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.14), radius: 6, y: 2)
         }
 
         @ViewBuilder
         private var header: some View {
-            HStack(alignment: .top) {
+            HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Drag to arrange your menu bar items")
                         .font(.title2)
                     Text("Drag icons to reorder them or right-click to move them to another section. A lock marks a fixed system item.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 Button(action: refresh) {
                     HStack {
                         if isRefreshing {
@@ -169,6 +177,7 @@ struct MenuBarLayoutSettingsPane: View {
                         Text(isRefreshing ? "Refreshing…" : "Refresh")
                     }
                 }
+                .fixedSize()
                 .disabled(isRefreshing || manager.layoutMoveInProgress)
             }
         }
@@ -177,17 +186,19 @@ struct MenuBarLayoutSettingsPane: View {
             ForEach(MenuBarSection.Name.allCases, id: \.self) { name in
                 if name == .alwaysHidden && !advancedSettingsManager.enableAlwaysHiddenSection {
                     IceGroupBox {
-                        HStack {
+                        HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(name.localizedDisplayString).font(.headline)
                                 Text("Keep rarely used items hidden when you show the hidden section.")
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                            Spacer()
+                            Spacer(minLength: 8)
                             Button("Enable always-hidden section") {
                                 advancedSettingsManager.enableAlwaysHiddenSection = true
                             }
+                            .fixedSize()
                         }
                     }
                 } else if let section = menuBarManager.section(withName: name), section.isEnabled {
@@ -257,6 +268,7 @@ struct MenuBarLayoutSettingsPane: View {
     }
 
     private struct SectionCard: View {
+        @Environment(\.colorScheme) private var colorScheme
         let section: MenuBarSection
         @ObservedObject var manager: MenuBarItemManager
         @ObservedObject var menuBarManager: MenuBarManager
@@ -277,13 +289,19 @@ struct MenuBarLayoutSettingsPane: View {
                         Text(section.name.localizedDisplayString).font(.headline)
                         Text(verbatim: count.formatted())
                             .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(.quaternary, in: Capsule())
+                            .background(.primary.opacity(colorScheme == .dark ? 0.1 : 0.06), in: Capsule())
+                            .overlay {
+                                Capsule()
+                                    .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.16 : 0.1), lineWidth: 0.5)
+                            }
                     }
                     Text(detail)
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     LayoutBar(section: section, isEmpty: count == 0)
                         .environmentObject(menuBarManager)
                         .environmentObject(manager)

@@ -7,6 +7,7 @@ import SwiftUI
 
 struct PermissionsView: View {
     @EnvironmentObject var permissionsManager: PermissionsManager
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openWindow) private var openWindow
 
     private var continueButtonText: LocalizedStringKey {
@@ -55,7 +56,11 @@ struct PermissionsView: View {
                 .foregroundStyle(.green)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 5)
-                .background(.green.opacity(0.09), in: Capsule())
+                .background(.green.opacity(colorScheme == .dark ? 0.16 : 0.09), in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(.green.opacity(colorScheme == .dark ? 0.35 : 0.22), lineWidth: 0.5)
+                }
         }
         .multilineTextAlignment(.center)
         .padding(.bottom, 4)
@@ -92,6 +97,7 @@ struct PermissionsView: View {
 }
 
 private struct PermissionCard: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var permission: Permission
     let request: () -> Void
 
@@ -109,9 +115,14 @@ private struct PermissionCard: View {
                 Spacer()
                 Text(requirement)
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(.secondary.opacity(0.1), in: Capsule())
+                    .background(.primary.opacity(colorScheme == .dark ? 0.1 : 0.06), in: Capsule())
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.16 : 0.1), lineWidth: 0.5)
+                    }
             }
             ForEach(permission.details, id: \.self) { detail in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -139,7 +150,11 @@ private struct PermissionCard: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(permission.hasPermission ? Color.green.opacity(0.45) : Color.secondary.opacity(0.2))
+                .strokeBorder(
+                    permission.hasPermission
+                        ? Color.green.opacity(colorScheme == .dark ? 0.55 : 0.45)
+                        : Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.12)
+                )
                 .allowsHitTesting(false)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: permission.hasPermission)

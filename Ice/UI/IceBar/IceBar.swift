@@ -411,11 +411,13 @@ private final class IceBarTooltipPanel: NSPanel {
 // MARK: - IceBarTooltipView
 
 private struct IceBarTooltipView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let title: String
 
     var body: some View {
         Text(verbatim: title)
             .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.primary)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 9)
@@ -423,7 +425,7 @@ private struct IceBarTooltipView: View {
             .background(.regularMaterial, in: Capsule())
             .overlay {
                 Capsule()
-                    .strokeBorder(.primary.opacity(0.14), lineWidth: 0.5)
+                    .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.24 : 0.14), lineWidth: 0.5)
             }
     }
 }
@@ -577,6 +579,13 @@ private struct IceBarContentView: View {
                     .inset(by: configuration.current.borderWidth / 2)
                     .stroke(lineWidth: configuration.current.borderWidth)
                     .foregroundStyle(Color(cgColor: configuration.current.borderColor))
+            } else {
+                let isLightBar = (colorManager.colorInfo?.color.brightness ?? 0) > 0.67
+                clipShape
+                    .strokeBorder(
+                        isLightBar ? Color.black.opacity(0.12) : Color.white.opacity(0.18),
+                        lineWidth: 0.5
+                    )
             }
         }
         .padding(5)

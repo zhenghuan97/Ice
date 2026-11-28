@@ -16,6 +16,10 @@ final class MenuBarAppearanceEditorPanel: NSPanel {
     /// Storage for internal observers.
     private var cancellables = Set<AnyCancellable>()
 
+    /// The currently presented editor popover and its backing window, if any.
+    private weak var activePopover: MenuBarAppearanceEditorPopover?
+    private weak var activePopoverWindow: NSWindow?
+
     init(appState: AppState) {
         super.init(
             contentRect: CGRect(x: 0, y: 0, width: 1, height: 1),
@@ -35,10 +39,15 @@ final class MenuBarAppearanceEditorPanel: NSPanel {
         NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .sink { [weak self] _ in
-                self?.orderOut(self)
-                SharedColorPanelCoordinator.shared.closePanel()
-                if NSColorPanel.sharedColorPanelExists {
-                    NSColorPanel.shared.hidesOnDeactivate = true
+                guard let self else {
+                    return
+                }
+                let popoverWindow = activePopoverWindow
+                activePopover?.performClose(self)
+                orderOut(self)
+                if let popoverWindow {
+                    SharedColorPanelCoordinator.shared.unregisterPersistentHostWindow(popoverWindow)
+                    SharedColorPanelCoordinator.shared.closePanel(forWindow: popoverWindow)
                 }
             }
             .store(in: &c)
@@ -56,12 +65,18 @@ final class MenuBarAppearanceEditorPanel: NSPanel {
         else {
             return
         }
+        activePopover?.performClose(self)
         setFrameOrigin(CGPoint(x: screen.frame.midX - frame.width / 2, y: screen.frame.maxY - menuBarHeight))
         let popover = MenuBarAppearanceEditorPopover(appState: appState)
         popover.delegate = self
         popover.show(relativeTo: .zero, of: contentView, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
-        NSColorPanel.shared.hidesOnDeactivate = false
+        let popoverWindow = popover.contentViewController?.view.window
+        popoverWindow?.makeKey()
+        activePopover = popover
+        activePopoverWindow = popoverWindow
+        if let popoverWindow {
+            SharedColorPanelCoordinator.shared.registerPersistentHostWindow(popoverWindow)
+        }
     }
 }
 
@@ -70,10 +85,15 @@ extension MenuBarAppearanceEditorPanel: NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         if let popover = notification.object as? MenuBarAppearanceEditorPopover {
             popover.mouseDownMonitor.stop()
+            let popoverWindow = popover.contentViewController?.view.window ?? activePopoverWindow
+            if activePopover === popover {
+                activePopover = nil
+                activePopoverWindow = nil
+            }
             orderOut(popover)
-            SharedColorPanelCoordinator.shared.closePanel()
-            if NSColorPanel.sharedColorPanelExists {
-                NSColorPanel.shared.hidesOnDeactivate = true
+            if let popoverWindow {
+                SharedColorPanelCoordinator.shared.unregisterPersistentHostWindow(popoverWindow)
+                SharedColorPanelCoordinator.shared.closePanel(forWindow: popoverWindow)
             }
         }
     }

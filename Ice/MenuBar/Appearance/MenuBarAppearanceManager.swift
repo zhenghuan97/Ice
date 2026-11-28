@@ -105,19 +105,25 @@ final class MenuBarAppearanceManager: ObservableObject {
             }
             .store(in: &c)
 
-        DistributedNotificationCenter.default()
-            .publisher(for: DistributedNotificationCenter.interfaceThemeChangedNotification)
-            .debounce(for: 0.1, scheduler: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self, configuration.isDynamic else {
-                    return
-                }
-                syncOverlayPanels(with: configuration, preview: previewConfiguration)
-                for panel in overlayPanels {
-                    panel.contentView?.needsDisplay = true
-                }
+        Publishers.Merge(
+            DistributedNotificationCenter.default()
+                .publisher(for: DistributedNotificationCenter.interfaceThemeChangedNotification)
+                .mapToVoid(),
+            NSApp.publisher(for: \.effectiveAppearance)
+                .dropFirst()
+                .mapToVoid()
+        )
+        .debounce(for: 0.05, scheduler: DispatchQueue.main)
+        .sink { [weak self] in
+            guard let self, configuration.isDynamic else {
+                return
             }
-            .store(in: &c)
+            syncOverlayPanels(with: configuration, preview: previewConfiguration)
+            for panel in overlayPanels {
+                panel.contentView?.needsDisplay = true
+            }
+        }
+        .store(in: &c)
 
         cancellables = c
     }
@@ -180,20 +186,28 @@ final class MenuBarAppearanceManager: ObservableObject {
         for configuration: MenuBarAppearanceConfigurationV2,
         preview: MenuBarAppearancePartialConfiguration? = nil
     ) -> Bool {
-        let current = preview ?? configuration.current
-        if current.hasShadow {
+        let active = preview ?? configuration.current
+        if active.hasVisualStyle {
             return true
         }
-        if current.hasBorder {
-            return true
+        guard configuration.shapeKind != .none else {
+            return false
         }
-        if configuration.shapeKind != .none {
-            return true
+        if configuration.isDynamic {
+            let otherHasVisualStyle = if preview != nil {
+                configuration.lightModeConfiguration.hasVisualStyle ||
+                    configuration.darkModeConfiguration.hasVisualStyle
+            } else {
+                switch SystemAppearance.current {
+                case .light: configuration.darkModeConfiguration.hasVisualStyle
+                case .dark: configuration.lightModeConfiguration.hasVisualStyle
+                }
+            }
+            if otherHasVisualStyle {
+                return false
+            }
         }
-        if current.tintKind != .none {
-            return true
-        }
-        return false
+        return true
     }
 
     /// Closes and removes all currently active overlay panels.

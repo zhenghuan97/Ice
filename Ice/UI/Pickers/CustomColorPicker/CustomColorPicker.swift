@@ -16,6 +16,7 @@ final class SharedColorPanelCoordinator {
     private var activeOnColorChange: ((NSColor) -> Void)?
     private var activeOnDeactivate: (() -> Void)?
     private weak var activeHostWindow: NSWindow?
+    private let persistentHostWindows = NSHashTable<NSWindow>.weakObjects()
     private var panelCancellables = Set<AnyCancellable>()
     private var isObservingPanel = false
     private var isApplyingExternalColor = false
@@ -24,6 +25,17 @@ final class SharedColorPanelCoordinator {
 
     func isOwner(_ ownerID: UUID) -> Bool {
         activeOwnerID == ownerID
+    }
+
+    func registerPersistentHostWindow(_ window: NSWindow) {
+        persistentHostWindows.add(window)
+    }
+
+    func unregisterPersistentHostWindow(_ window: NSWindow) {
+        persistentHostWindows.remove(window)
+        if activeHostWindow === window, NSColorPanel.sharedColorPanelExists {
+            NSColorPanel.shared.hidesOnDeactivate = true
+        }
     }
 
     func claim(
@@ -52,6 +64,11 @@ final class SharedColorPanelCoordinator {
         activeOnColorChange = onColorChange
         activeOnDeactivate = onDeactivate
         activeHostWindow = hostWindow
+
+        let keepVisibleWhenInactive = hostWindow.map {
+            persistentHostWindows.contains($0) || $0.styleMask.contains(.nonactivatingPanel)
+        } ?? false
+        panel.hidesOnDeactivate = !keepVisibleWhenInactive
 
         isApplyingExternalColor = true
         panel.showsAlpha = supportsOpacity
@@ -97,9 +114,28 @@ final class SharedColorPanelCoordinator {
         activeHostWindow = nil
         deactivate?()
 
-        if closePanel && NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible {
-            NSColorPanel.shared.close()
+        if NSColorPanel.sharedColorPanelExists {
+            let panel = NSColorPanel.shared
+            panel.hidesOnDeactivate = true
+            if closePanel && panel.isVisible {
+                panel.close()
+            }
         }
+    }
+
+    func closePanel(ownerID: UUID) {
+        release(ownerID: ownerID, closePanel: true)
+    }
+
+    func closePanel(forWindow window: NSWindow?) {
+        guard
+            let window,
+            activeOwnerID != nil,
+            activeHostWindow === window
+        else {
+            return
+        }
+        closePanel()
     }
 
     func closePanel() {
@@ -110,8 +146,12 @@ final class SharedColorPanelCoordinator {
         activeHostWindow = nil
         deactivate?()
 
-        if NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible {
-            NSColorPanel.shared.close()
+        if NSColorPanel.sharedColorPanelExists {
+            let panel = NSColorPanel.shared
+            panel.hidesOnDeactivate = true
+            if panel.isVisible {
+                panel.close()
+            }
         }
     }
 
@@ -181,6 +221,9 @@ final class SharedColorPanelCoordinator {
         activeOnColorChange = nil
         activeOnDeactivate = nil
         activeHostWindow = nil
+        if NSColorPanel.sharedColorPanelExists {
+            NSColorPanel.shared.hidesOnDeactivate = true
+        }
         deactivate?()
     }
 

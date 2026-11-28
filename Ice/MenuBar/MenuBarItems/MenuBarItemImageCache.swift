@@ -8,6 +8,16 @@ import Combine
 
 /// Cache for menu bar item images.
 final class MenuBarItemImageCache: ObservableObject {
+    /// Cached glyph luminance and saturation metrics for search row previews.
+    struct GlyphColorMetrics {
+        let luminance: CGFloat
+        let saturation: CGFloat
+
+        var isLightGlyph: Bool {
+            luminance > 0.56
+        }
+    }
+
     /// The cached item images.
     @Published private(set) var images = [MenuBarItemInfo: CGImage]()
 
@@ -16,6 +26,7 @@ final class MenuBarItemImageCache: ObservableObject {
     @MainActor private var realAXImages = Set<MenuBarItemInfo>()
     @MainActor private var axFallbackPrefersDark: Bool?
     @MainActor private var axUpdate: Task<Void, Never>?
+    @MainActor private var glyphColorMetricsCache = [MenuBarItemInfo: (imageID: ObjectIdentifier, metrics: GlyphColorMetrics)]()
 
     @MainActor
     func imageScale(for item: MenuBarItem) -> CGFloat? {
@@ -23,6 +34,41 @@ final class MenuBarItemImageCache: ObservableObject {
             return scale
         }
         return screen?.backingScaleFactor
+    }
+
+    /// Returns cached glyph luminance and saturation metrics for the item's cached image,
+    /// computing and storing them once per `CGImage` instance.
+    @MainActor
+    func glyphColorMetrics(for info: MenuBarItemInfo) -> GlyphColorMetrics? {
+        guard let cgImage = images[info] else {
+            return nil
+        }
+        let imageID = ObjectIdentifier(cgImage)
+        if let cached = glyphColorMetricsCache[info], cached.imageID == imageID {
+            return cached.metrics
+        }
+        // Preserve thin strokes and wide clock text when sampling the glyph.
+        let average = cgImage.averageColor(alphaThreshold: 0.18, sampleLimit: 128)
+        let components = average?.converted(to: CGColorSpaceCreateDeviceRGB(), intent: .defaultIntent, options: nil)?.components
+        let alpha = max(0.01, average?.alpha ?? 1)
+        let red = min(1, max(0, (components?[0] ?? 1) / alpha))
+        let green = min(1, max(0, (components?[1] ?? 1) / alpha))
+        let blue = min(1, max(0, (components?[2] ?? 1) / alpha))
+        let luminance = (0.299 * red) + (0.587 * green) + (0.114 * blue)
+        let saturation = max(red, max(green, blue)) - min(red, min(green, blue))
+        let metrics = GlyphColorMetrics(luminance: luminance, saturation: saturation)
+        glyphColorMetricsCache[info] = (imageID: imageID, metrics: metrics)
+        return metrics
+    }
+
+    @MainActor
+    private func pruneGlyphColorMetricsCache() {
+        glyphColorMetricsCache = glyphColorMetricsCache.filter { key, entry in
+            guard let currentImage = images[key] else {
+                return false
+            }
+            return ObjectIdentifier(currentImage) == entry.imageID
+        }
     }
 
     /// The screen of the cached item images.
@@ -310,6 +356,7 @@ final class MenuBarItemImageCache: ObservableObject {
             self.screen = screen
             menuBarHeight = capture?.windowFrame.height ?? (screen.safeAreaInsets.top > 0 ? screen.safeAreaInsets.top : nil) ?? NSStatusBar.system.thickness
             images = updated
+            pruneGlyphColorMetricsCache()
         }
         axUpdate = task
         await task.value
@@ -424,6 +471,7 @@ final class MenuBarItemImageCache: ObservableObject {
 
         await MainActor.run { [newImages] in
             images.merge(newImages) { (_, new) in new }
+            pruneGlyphColorMetricsCache()
         }
 
         self.screen = screen

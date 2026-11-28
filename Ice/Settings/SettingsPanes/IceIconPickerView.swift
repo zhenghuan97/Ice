@@ -6,6 +6,7 @@
 import SwiftUI
 
 struct IceIconPickerView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var appState: AppState
     @ObservedObject var manager: GeneralSettingsManager
     var chooseImage: () -> Void
@@ -66,9 +67,18 @@ struct IceIconPickerView: View {
             }
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
-            .background(shape.fill(Color.accentColor.opacity(selected ? 0.15 : (active ? 0.08 : 0))))
+            .background(
+                shape.fill(
+                    selected
+                        ? Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.15)
+                        : (active ? Color.accentColor.opacity(colorScheme == .dark ? 0.12 : 0.08) : Color.clear)
+                )
+            )
             .overlay {
-                shape.strokeBorder(selected || active ? Color.accentColor : .secondary.opacity(0.2), lineWidth: selected ? 2 : 1)
+                shape.strokeBorder(
+                    selected || active ? Color.accentColor : Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.14),
+                    lineWidth: selected ? 2 : 1
+                )
             }
             .contentShape(shape)
         }

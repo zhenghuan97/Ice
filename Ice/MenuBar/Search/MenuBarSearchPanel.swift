@@ -186,6 +186,9 @@ final class MenuBarSearchPanel: NSPanel {
         refreshTask?.cancel()
         refreshTask = nil
         super.close()
+        if search.isComposing {
+            search.isComposing = false
+        }
         if !search.text.isEmpty {
             search.text = ""
         }
@@ -197,6 +200,7 @@ final class MenuBarSearchPanel: NSPanel {
 
 private final class MenuBarSearchState: ObservableObject {
     @Published var text = ""
+    @Published var isComposing = false
     @Published var presentationCount = 0
 }
 
@@ -269,8 +273,12 @@ private struct MenuBarSearchContentView: View {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                MenuBarSearchField(text: $search.text, focusRequest: focusRequest)
-                    .frame(height: 22)
+                MenuBarSearchField(
+                    text: $search.text,
+                    isComposing: $search.isComposing,
+                    focusRequest: focusRequest
+                )
+                .frame(height: 22)
                 if !search.text.isEmpty {
                     Button(action: clearSearch) {
                         Image(systemName: "xmark.circle.fill")
@@ -293,7 +301,7 @@ private struct MenuBarSearchContentView: View {
             .contentPadding(8)
             .scrollContentBackground(.hidden)
             .overlay {
-                if !displayedItems.contains(where: { $0.isSelectable }) {
+                if !search.isComposing, !displayedItems.contains(where: { $0.isSelectable }) {
                     emptyStateView
                 }
             }
@@ -329,8 +337,17 @@ private struct MenuBarSearchContentView: View {
             .background(.thinMaterial)
         }
         .onChange(of: search.text) {
+            guard !search.isComposing || trimmedQuery.isEmpty else {
+                return
+            }
             updateDisplayedItems()
             selectFirstDisplayedItem()
+        }
+        .onChange(of: search.isComposing) {
+            if !search.isComposing {
+                updateDisplayedItems()
+                selectFirstDisplayedItem()
+            }
         }
         .onChange(of: search.presentationCount) {
             updateDisplayedItems()
@@ -362,6 +379,7 @@ private struct MenuBarSearchContentView: View {
     }
 
     private func clearSearch() {
+        search.isComposing = false
         search.text = ""
         focusRequest += 1
     }
@@ -638,10 +656,11 @@ private enum MenuBarSearchMatcher {
 
 private struct MenuBarSearchField: NSViewRepresentable {
     @Binding var text: String
+    @Binding var isComposing: Bool
     let focusRequest: Int
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text)
+        Coordinator(text: $text, isComposing: $isComposing)
     }
 
     func makeNSView(context: Context) -> Field {
@@ -655,12 +674,20 @@ private struct MenuBarSearchField: NSViewRepresentable {
         field.placeholderString = String(localized: "Search menu bar items…")
         field.setAccessibilityLabel(field.placeholderString)
         field.delegate = context.coordinator
+        context.coordinator.attach(to: field)
         return field
     }
 
     func updateNSView(_ field: Field, context: Context) {
         context.coordinator.text = $text
-        if field.stringValue != text {
+        context.coordinator.isComposing = $isComposing
+        context.coordinator.attach(to: field)
+        let editor = field.currentEditor() as? NSTextView
+        let fieldIsComposing = editor?.hasMarkedText() ?? false
+        if text.isEmpty && !field.stringValue.isEmpty {
+            editor?.unmarkText()
+            field.stringValue = ""
+        } else if !fieldIsComposing, field.stringValue != text {
             field.stringValue = text
         }
         if field.focusRequest != focusRequest {
@@ -669,15 +696,68 @@ private struct MenuBarSearchField: NSViewRepresentable {
         }
     }
 
+    static func dismantleNSView(_ nsView: Field, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var text: Binding<String>
+        var isComposing: Binding<Bool>
+        private weak var field: Field?
+        private var selectionCancellable: AnyCancellable?
 
-        init(text: Binding<String>) {
+        init(text: Binding<String>, isComposing: Binding<Bool>) {
             self.text = text
+            self.isComposing = isComposing
+        }
+
+        func attach(to field: Field) {
+            guard self.field !== field else {
+                return
+            }
+            self.field = field
+            selectionCancellable = NotificationCenter.default
+                .publisher(for: NSTextView.didChangeSelectionNotification)
+                .sink { [weak self] notification in
+                    guard
+                        let self,
+                        let field = self.field,
+                        let textView = notification.object as? NSTextView,
+                        textView === field.currentEditor()
+                    else {
+                        return
+                    }
+                    syncIMEState(from: field)
+                }
+        }
+
+        func detach() {
+            selectionCancellable?.cancel()
+            selectionCancellable = nil
+            field = nil
         }
 
         func controlTextDidChange(_ notification: Notification) {
             if let field = notification.object as? NSTextField {
+                syncIMEState(from: field)
+            }
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            if isComposing.wrappedValue {
+                isComposing.wrappedValue = false
+            }
+            if let field = notification.object as? NSTextField, text.wrappedValue != field.stringValue {
+                text.wrappedValue = field.stringValue
+            }
+        }
+
+        private func syncIMEState(from field: NSTextField) {
+            let composing = (field.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
+            if isComposing.wrappedValue != composing {
+                isComposing.wrappedValue = composing
+            }
+            if text.wrappedValue != field.stringValue {
                 text.wrappedValue = field.stringValue
             }
         }
@@ -728,6 +808,7 @@ private struct SettingsButton: View {
 }
 
 private struct ShowItemButton: View {
+    @Environment(\.colorScheme) private var colorScheme
     let item: MenuBarItem
     let action: () -> Void
 
@@ -745,10 +826,12 @@ private struct ShowItemButton: View {
                     .padding(.horizontal, 7)
                     .padding(.vertical, 5)
                     .background {
-                        RoundedRectangle(cornerRadius: 3, style: .circular)
-                            .fill(.regularMaterial)
-                            .brightness(0.25)
-                            .opacity(0.5)
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(.primary.opacity(colorScheme == .dark ? 0.14 : 0.08))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.2 : 0.12), lineWidth: 0.5)
+                            }
                     }
             }
         }
@@ -832,23 +915,17 @@ private struct MenuBarSearchItemView: View {
                 .background(background, in: shape)
                 .clipShape(shape)
                 .overlay {
-                    shape.strokeBorder(.primary.opacity(colorScheme == .dark ? 0.22 : 0.14), lineWidth: 0.75)
+                    shape.strokeBorder(.primary.opacity(colorScheme == .dark ? 0.26 : 0.15), lineWidth: 0.75)
                 }
         }
     }
 
     private var previewBackgroundColor: Color {
         let sampledColor = menuBarColor()
-        // Preserve thin strokes and wide clock text when sampling the glyph.
-        let average = imageCache.images[item.info]?.averageColor(alphaThreshold: 0.18, sampleLimit: 128)
-        let components = average?.converted(to: CGColorSpaceCreateDeviceRGB(), intent: .defaultIntent, options: nil)?.components
-        let alpha = max(0.01, average?.alpha ?? 1)
-        let red = min(1, max(0, (components?[0] ?? 1) / alpha))
-        let green = min(1, max(0, (components?[1] ?? 1) / alpha))
-        let blue = min(1, max(0, (components?[2] ?? 1) / alpha))
-        let luminance = (0.299 * red) + (0.587 * green) + (0.114 * blue)
-        let saturation = max(red, max(green, blue)) - min(red, min(green, blue))
-        let isLightGlyph = luminance > 0.56
+        let metrics = imageCache.glyphColorMetrics(for: item.info)
+        let luminance = metrics?.luminance ?? 1
+        let saturation = metrics?.saturation ?? 0
+        let isLightGlyph = metrics?.isLightGlyph ?? true
 
         if
             saturation < 0.22,
@@ -858,6 +935,8 @@ private struct MenuBarSearchItemView: View {
         {
             return Color(cgColor: sampledColor)
         }
-        return isLightGlyph ? Color(white: 0.18) : Color(white: 0.94)
+        return isLightGlyph
+            ? Color(white: colorScheme == .dark ? 0.12 : 0.18)
+            : Color(white: colorScheme == .dark ? 0.90 : 0.94)
     }
 }

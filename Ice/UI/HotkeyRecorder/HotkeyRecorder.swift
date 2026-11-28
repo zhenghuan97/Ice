@@ -6,6 +6,7 @@
 import SwiftUI
 
 struct HotkeyRecorder: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var model: HotkeyRecorderModel
     @ObservedObject var hotkey: Hotkey
     let bindings: [Hotkey]
@@ -50,10 +51,13 @@ struct HotkeyRecorder: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .fixedSize(horizontal: true, vertical: false)
-                .background(Color.accentColor.opacity(isRecording ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(
+                    Color.accentColor.opacity(isRecording ? (colorScheme == .dark ? 0.2 : 0.14) : 0),
+                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                )
                 .overlay {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(Color.accentColor.opacity(isRecording ? 0.9 : 0), lineWidth: 2)
+                        .strokeBorder(Color.accentColor.opacity(isRecording ? (colorScheme == .dark ? 0.95 : 0.9) : 0), lineWidth: 2)
                         .allowsHitTesting(false)
                 }
             }
@@ -102,15 +106,19 @@ struct HotkeyRecorder: View {
                     .foregroundStyle(.orange)
                 Text(invalidReasonMessage(for: reason))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(colorScheme == .dark ? .primary : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(
+                Color.orange.opacity(colorScheme == .dark ? 0.18 : 0.1),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.orange.opacity(0.28), lineWidth: 1)
+                    .strokeBorder(Color.orange.opacity(colorScheme == .dark ? 0.42 : 0.28), lineWidth: 1)
             }
 
         case .reservedBySystem(_, let combination):
@@ -120,19 +128,24 @@ struct HotkeyRecorder: View {
                 Text("Shortcut “\(formattedShortcut(combination))” is reserved by macOS. Please choose another combination.")
                     .font(.caption)
                     .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 Button("Dismiss") {
                     model.dismissFeedback()
                 }
+                .fixedSize()
                 .controlSize(.small)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(
+                Color.orange.opacity(colorScheme == .dark ? 0.18 : 0.1),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.orange.opacity(0.32), lineWidth: 1)
+                    .strokeBorder(Color.orange.opacity(colorScheme == .dark ? 0.44 : 0.32), lineWidth: 1)
             }
 
         case .conflict(let conflict):
@@ -146,6 +159,7 @@ struct HotkeyRecorder: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 HStack(spacing: 6) {
                     Button("Cancel", role: .cancel) {
@@ -156,15 +170,19 @@ struct HotkeyRecorder: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
+                .fixedSize()
                 .controlSize(.small)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(
+                Color.orange.opacity(colorScheme == .dark ? 0.18 : 0.12),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+                    .strokeBorder(Color.orange.opacity(colorScheme == .dark ? 0.45 : 0.35), lineWidth: 1)
             }
         }
     }

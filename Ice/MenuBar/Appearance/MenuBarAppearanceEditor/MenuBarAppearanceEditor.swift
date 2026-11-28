@@ -11,6 +11,7 @@ struct MenuBarAppearanceEditor: View {
         case popover(closePopover: () -> Void)
     }
 
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var appearanceManager: MenuBarAppearanceManager
     @EnvironmentObject var menuBarManager: MenuBarManager
 
@@ -19,7 +20,7 @@ struct MenuBarAppearanceEditor: View {
     @State private var previewsSystemBar = false
     @State private var showsPresets = false
     @State private var showsDetails = false
-    @State private var hostWindow: NSWindow?
+    @State private var hostWindowBox = WeakWindowBox()
 
     private var partialKey: WritableKeyPath<MenuBarAppearanceConfigurationV2, MenuBarAppearancePartialConfiguration> {
         guard appearanceManager.configuration.isDynamic else {
@@ -131,7 +132,7 @@ struct MenuBarAppearanceEditor: View {
                     ResetAppearanceButton {
                         previewsSystemBar = false
                         appearanceManager.previewConfiguration = nil
-                        SharedColorPanelCoordinator.shared.closePanel()
+                        SharedColorPanelCoordinator.shared.closePanel(forWindow: hostWindowBox.window)
                         appearanceManager.configuration = .defaultConfiguration
                     }
                     .controlSize(.large)
@@ -139,7 +140,7 @@ struct MenuBarAppearanceEditor: View {
                 }
             }
         }
-        .readWindow(window: $hostWindow)
+        .readWindow(into: hostWindowBox, preserveOnNil: true)
         .task {
             // Let the preview and the presets lay out on separate display frames.
             try? await Task.sleep(for: .milliseconds(8))
@@ -151,7 +152,7 @@ struct MenuBarAppearanceEditor: View {
         }
         .onChange(of: partialKey) {
             darkWallpaper = appearance == .dark
-            SharedColorPanelCoordinator.shared.closePanel()
+            SharedColorPanelCoordinator.shared.closePanel(forWindow: hostWindowBox.window)
             if !appearanceManager.configuration.isDynamic {
                 previewsSystemBar = false
                 appearanceManager.previewConfiguration = nil
@@ -170,7 +171,7 @@ struct MenuBarAppearanceEditor: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             guard
                 let closingWindow = notification.object as? NSWindow,
-                closingWindow === hostWindow
+                closingWindow === hostWindowBox.window
             else {
                 return
             }
@@ -178,6 +179,7 @@ struct MenuBarAppearanceEditor: View {
         }
         .onDisappear {
             cleanupEditorState()
+            hostWindowBox.window = nil
         }
     }
 
@@ -188,7 +190,7 @@ struct MenuBarAppearanceEditor: View {
         if appearanceManager.previewConfiguration != nil {
             appearanceManager.previewConfiguration = nil
         }
-        SharedColorPanelCoordinator.shared.closePanel()
+        SharedColorPanelCoordinator.shared.closePanel(forWindow: hostWindowBox.window)
         appearanceManager.flushConfiguration()
     }
 
@@ -214,17 +216,27 @@ struct MenuBarAppearanceEditor: View {
                     )
                     Text(preset.title)
                         .font(.subheadline.weight(.semibold))
+                        .minimumScaleFactor(0.85)
                     Text(preset.summary)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .minimumScaleFactor(0.85)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(7)
-                .background(Color.accentColor.opacity(selected ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 9))
+                .background(
+                    selected
+                        ? Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.1)
+                        : (colorScheme == .dark ? Color.white.opacity(0.03) : Color.clear),
+                    in: RoundedRectangle(cornerRadius: 9)
+                )
                 .overlay {
                     RoundedRectangle(cornerRadius: 9)
-                        .strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.22), lineWidth: selected ? 2 : 1)
+                        .strokeBorder(
+                            selected ? Color.accentColor : Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.14),
+                            lineWidth: selected ? 2 : 1
+                        )
                 }
                 .overlay(alignment: .topTrailing) {
                     if selected {
@@ -364,25 +376,46 @@ private struct UnlabeledPartialEditor: View {
 }
 
 private struct ResetAppearanceButton: View {
+    @Environment(\.colorScheme) private var colorScheme
     @State private var confirmsReset = false
 
     let reset: () -> Void
 
     var body: some View {
         if confirmsReset {
-            HStack {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.counterclockwise.circle.fill")
+                    .foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Reset menu bar appearance?").font(.headline)
+                    Text("Reset menu bar appearance?")
+                        .font(.callout.weight(.semibold))
                     Text("This resets both light and dark appearance settings.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .font(.caption)
-                Spacer()
-                Button("Cancel", role: .cancel) { confirmsReset = false }
-                    .keyboardShortcut(.cancelAction)
-                Button("Reset", role: .destructive) {
-                    confirmsReset = false
-                    reset()
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    Button("Cancel", role: .cancel) { confirmsReset = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Reset", role: .destructive) {
+                        confirmsReset = false
+                        reset()
+                    }
                 }
+                .fixedSize()
+                .controlSize(.regular)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                Color.orange.opacity(colorScheme == .dark ? 0.16 : 0.1),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.orange.opacity(colorScheme == .dark ? 0.42 : 0.3), lineWidth: 1)
             }
         } else {
             Button("Reset") { confirmsReset = true }

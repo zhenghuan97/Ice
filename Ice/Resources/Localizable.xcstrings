@@ -1191,16 +1191,6 @@
         }
       }
     },
-    "Hotkey is reserved by macOS" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此快捷键已被 macOS 占用"
-          }
-        }
-      }
-    },
     "Hotkeys" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1366,7 +1356,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请至少搭配 ⌘、⌥、⌃ 或 ⇧ 组合使用。"
+            "value" : "快捷键至少需要一个修饰键（⌘、⌥、⌃ 或 ⇧）。"
           }
         }
       }
@@ -1791,16 +1781,6 @@
         }
       }
     },
-    "No matching items" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有匹配的图标"
-          }
-        }
-      }
-    },
     "No matching menu bar items" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2141,22 +2121,12 @@
         }
       }
     },
-    "Replace existing hotkey?" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "替换现有快捷键？"
-          }
-        }
-      }
-    },
     "Replace for New Action" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "替换为新功能"
+            "value" : "替换并分配给此操作"
           }
         }
       }
@@ -2166,7 +2136,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "替换为新功能后，将自动清除原功能的快捷键。"
+            "value" : "替换后将清除原功能的快捷键。"
           }
         }
       }
@@ -2901,16 +2871,6 @@
         }
       }
     },
-    "This hotkey is assigned to “%@”. Replacing it will clear that action’s hotkey." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此快捷键已分配给“%@”。替换后会清除该操作的快捷键。"
-          }
-        }
-      }
-    },
     "This resets both light and dark appearance settings." : {
       "localizations" : {
         "zh-Hans" : {
@@ -3057,16 +3017,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "左右各一段"
-          }
-        }
-      }
-    },
-    "Type Hotkey" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按下快捷键"
           }
         }
       }

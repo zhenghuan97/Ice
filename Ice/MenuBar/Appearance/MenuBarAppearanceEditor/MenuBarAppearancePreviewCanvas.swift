@@ -6,6 +6,7 @@
 import SwiftUI
 
 struct MenuBarAppearancePreviewCanvas: View {
+    @Environment(\.colorScheme) private var colorScheme
     let configuration: MenuBarAppearanceConfigurationV2
     let partial: MenuBarAppearancePartialConfiguration
     let inset: CGFloat
@@ -18,9 +19,11 @@ struct MenuBarAppearancePreviewCanvas: View {
     var body: some View {
         VStack(spacing: 0) {
             if !isThumbnail {
-                HStack {
-                    Text("Menu Bar Preview").font(.headline)
-                    Spacer()
+                HStack(spacing: 8) {
+                    Text("Menu Bar Preview")
+                        .font(.headline)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
                     Picker(selection: $darkWallpaper) {
                         Label("Light Wallpaper", systemImage: "sun.max").tag(false)
                         Label("Dark Wallpaper", systemImage: "moon.fill").tag(true)
@@ -32,6 +35,7 @@ struct MenuBarAppearancePreviewCanvas: View {
                     .controlSize(.small)
                     .fixedSize()
                     previewToggle("Simulate Notch", symbol: "laptopcomputer", isOn: $notch)
+                        .fixedSize()
                 }
                 .padding(10)
             }
@@ -51,13 +55,17 @@ struct MenuBarAppearancePreviewCanvas: View {
                 Text("Changes appear here immediately and apply to the menu bar at the top of your screen.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
             }
         }
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary) }
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.18 : 0.12), lineWidth: 0.75)
+        }
     }
 
     private func previewToggle(_ title: LocalizedStringKey, symbol: String, isOn: Binding<Bool>) -> some View {
@@ -70,9 +78,10 @@ struct MenuBarAppearancePreviewCanvas: View {
     }
 
     private var wallpaper: some View {
-        ZStack {
+        let isDark = darkWallpaper
+        return ZStack {
             LinearGradient(
-                colors: darkWallpaper ? [Color.indigo, Color.black] : [Color.mint, Color.cyan.opacity(0.5)],
+                colors: isDark ? [Color.indigo, Color.black] : [Color.mint, Color.cyan.opacity(0.5)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -91,22 +100,33 @@ struct MenuBarAppearancePreviewCanvas: View {
                     ridge.addLine(to: CGPoint(x: w, y: h))
                     ridge.addLine(to: CGPoint(x: 0, y: h))
                     ridge.closeSubpath()
-                    context.fill(ridge, with: .color((darkWallpaper ? Color.indigo : Color.teal).opacity(0.35)))
+                    context.fill(ridge, with: .color((isDark ? Color.indigo : Color.teal).opacity(0.35)))
                 }
             }
         }
     }
 
     private var thumbnail: some View {
-        Canvas(rendersAsynchronously: true) { context, size in
+        let isDark = darkWallpaper
+        let configuration = configuration
+        let partial = partial
+        let inset = inset
+        return Canvas(rendersAsynchronously: true) { context, size in
             let bounds = CGRect(origin: .zero, size: size)
             let bar = CGRect(x: 0, y: 0, width: size.width, height: 21)
-            let path = barPath(in: bar)
-            let background = darkWallpaper ? [Color.indigo, .black] : [Color.mint, .cyan.opacity(0.5)]
+            let path = Self.barPath(
+                in: bar,
+                configuration: configuration,
+                inset: inset,
+                notch: false,
+                leadingWidth: 16,
+                trailingWidth: 28
+            )
+            let background = isDark ? [Color.indigo, .black] : [Color.mint, .cyan.opacity(0.5)]
             context.fill(Path(bounds), with: .linearGradient(Gradient(colors: background), startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
             var barContext = context
             barContext.clip(to: path)
-            barContext.fill(path, with: .color(darkWallpaper ? .black.opacity(0.38) : .white.opacity(0.42)))
+            barContext.fill(path, with: .color(isDark ? .black.opacity(0.38) : .white.opacity(0.42)))
             switch partial.tintKind {
             case .none:
                 break
@@ -127,7 +147,7 @@ struct MenuBarAppearancePreviewCanvas: View {
                     barContext.stroke(path, with: .color(color), lineWidth: partial.borderWidth * 2)
                 }
             }
-            let color = darkWallpaper ? Color.white : .black
+            let color = isDark ? Color.white : .black
             for (symbol, x) in [("apple.logo", 15.0), ("wifi", size.width - 30), ("battery.75percent", size.width - 15)] {
                 var icon = context.resolve(Image(systemName: symbol))
                 icon.shading = .color(color)
@@ -211,6 +231,24 @@ struct MenuBarAppearancePreviewCanvas: View {
     }
 
     private func barPath(in rect: CGRect) -> Path {
+        Self.barPath(
+            in: rect,
+            configuration: configuration,
+            inset: inset,
+            notch: notch,
+            leadingWidth: isThumbnail ? 16 : leadingWidth,
+            trailingWidth: isThumbnail ? 28 : trailingWidth
+        )
+    }
+
+    private static func barPath(
+        in rect: CGRect,
+        configuration: MenuBarAppearanceConfigurationV2,
+        inset: CGFloat,
+        notch: Bool,
+        leadingWidth: CGFloat,
+        trailingWidth: CGFloat
+    ) -> Path {
         let margin = notch ? (configuration.isInset ? inset : 0) : 1
         func segment(_ bounds: CGRect, info: MenuBarFullShapeInfo) -> Path {
             let leading = info.leadingEndCap == .round
@@ -239,10 +277,8 @@ struct MenuBarAppearancePreviewCanvas: View {
             return segment(rect, info: configuration.fullShapeInfo)
         case .split:
             let split = configuration.splitShapeInfo
-            let effectiveLeadingWidth: CGFloat = isThumbnail ? 16 : leadingWidth
-            let effectiveTrailingWidth: CGFloat = isThumbnail ? 28 : trailingWidth
-            let left = rect.divided(atDistance: effectiveLeadingWidth + 26, from: .minXEdge).slice
-            let right = rect.divided(atDistance: effectiveTrailingWidth + 26, from: .maxXEdge).slice
+            let left = rect.divided(atDistance: leadingWidth + 26, from: .minXEdge).slice
+            let right = rect.divided(atDistance: trailingWidth + 26, from: .maxXEdge).slice
             if left.intersects(right) {
                 return segment(rect, info: MenuBarFullShapeInfo(leadingEndCap: split.leading.leadingEndCap, trailingEndCap: split.trailing.trailingEndCap))
             }

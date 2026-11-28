@@ -99,6 +99,11 @@ struct MenuBarAppearancePartialConfiguration: Hashable {
     var tintKind: MenuBarTintKind
     var tintColor: CGColor
     var tintGradient: CustomGradient
+
+    /// Whether this partial configuration applies any tint, shadow, or border effect.
+    var hasVisualStyle: Bool {
+        hasShadow || hasBorder || tintKind != .none
+    }
 }
 
 // MARK: Default Partial Configuration

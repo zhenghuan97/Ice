@@ -12,7 +12,7 @@ struct CustomGradientPicker: View {
     @Binding var gradient: CustomGradient
     @State private var selectedStopIndex: Int?
     @State private var zOrderIndices: [Int]
-    @State private var window: NSWindow?
+    @State private var windowBox = WeakWindowBox()
     @State private var globalFrame = CGRect.zero
     @State private var panelOwnerID = UUID()
 
@@ -82,7 +82,7 @@ struct CustomGradientPicker: View {
             guard
                 hasValidSelection,
                 let window = event.window,
-                self.window === window
+                windowBox.window === window
             else {
                 return event
             }
@@ -104,11 +104,13 @@ struct CustomGradientPicker: View {
         .localEventMonitor(mask: .keyDown) { event in
             guard
                 hasValidSelection,
-                let window,
+                SharedColorPanelCoordinator.shared.isOwner(panelOwnerID),
+                let window = windowBox.window,
                 event.window === window,
                 window.isKeyWindow,
-                !(window.firstResponder is NSTextView),
-                event.modifierFlags.isDisjoint(with: [.command, .option, .control])
+                window.attachedSheet == nil,
+                !isFirstResponderOutsidePicker(in: window),
+                event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift])
             else {
                 return event
             }
@@ -125,7 +127,28 @@ struct CustomGradientPicker: View {
         }
         .onDisappear {
             endSelection(closePanel: true)
+            windowBox.window = nil
         }
+    }
+
+    private func isFirstResponderOutsidePicker(in window: NSWindow) -> Bool {
+        guard let responder = window.firstResponder else {
+            return false
+        }
+        if responder is NSText {
+            return true
+        }
+        if let control = responder as? NSControl {
+            let rectInWindow = control.convert(control.bounds, to: nil)
+            let flippedRect = CGRect(
+                x: rectInWindow.minX,
+                y: window.frame.height - rectInWindow.maxY,
+                width: rectInWindow.width,
+                height: rectInWindow.height
+            )
+            return !globalFrame.intersects(flippedRect)
+        }
+        return false
     }
 
     private func toolButton(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
@@ -134,6 +157,19 @@ struct CustomGradientPicker: View {
         }
         .labelStyle(.iconOnly)
         .help(title)
+    }
+
+    private func handleStopTap(at index: Int) {
+        if
+            selectedStopIndex == index,
+            SharedColorPanelCoordinator.shared.isOwner(panelOwnerID),
+            NSColorPanel.sharedColorPanelExists,
+            NSColorPanel.shared.isVisible
+        {
+            endSelection(closePanel: true)
+            return
+        }
+        selectStop(at: index, openColorPanel: true)
     }
 
     private func selectStop(at index: Int, openColorPanel: Bool = true) {
@@ -151,7 +187,7 @@ struct CustomGradientPicker: View {
             color: color,
             supportsOpacity: supportsOpacity,
             mode: mode,
-            hostWindow: window,
+            hostWindow: windowBox.window,
             onColorChange: { newColor in
                 guard
                     let activeIndex = selectedStopIndex,
@@ -227,7 +263,7 @@ struct CustomGradientPicker: View {
             .onChange(of: gradient) { _, newValue in
                 gradientChanged(to: newValue)
             }
-            .readWindow(window: $window)
+            .readWindow(into: windowBox, preserveOnNil: true)
     }
 
     @ViewBuilder
@@ -291,7 +327,7 @@ struct CustomGradientPicker: View {
                 index: index,
                 width: Self.handleWidth,
                 geometry: geometry,
-                onSelect: { selectStop(at: index, openColorPanel: true) },
+                onSelect: { handleStopTap(at: index) },
                 onDragStart: { bringToFront(index) },
                 distributeStops: distributeStops
             )
