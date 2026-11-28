@@ -14,41 +14,52 @@ struct HotkeyRecorder: View {
         model.recording === hotkey
     }
 
+    private var activeFeedback: HotkeyRecorderModel.Feedback? {
+        guard let feedback = model.feedback, feedback.target === hotkey else {
+            return nil
+        }
+        return feedback
+    }
+
     var body: some View {
-        IceLabeledContent(hotkey.action.recorderTitle) {
-            HStack(spacing: 1) {
-                Button {
-                    model.startRecording(hotkey, among: bindings)
-                } label: {
-                    leadingLabel
-                        .padding(.horizontal, 9)
-                        .frame(minWidth: 107, minHeight: 24)
-                }
-                Button {
-                    if isRecording {
-                        model.stopRecording()
-                    } else if hotkey.keyCombination != nil {
-                        model.stopRecording()
-                        hotkey.keyCombination = nil
-                    } else {
+        VStack(alignment: .leading, spacing: 8) {
+            IceLabeledContent(hotkey.action.recorderTitle) {
+                HStack(spacing: 1) {
+                    Button {
                         model.startRecording(hotkey, among: bindings)
+                    } label: {
+                        leadingLabel
+                            .padding(.horizontal, 10)
+                            .frame(minWidth: isRecording ? 168 : 112, minHeight: 24)
                     }
-                } label: {
-                    Image(systemName: isRecording ? "escape" : (hotkey.keyCombination == nil ? "record.circle" : "xmark.circle.fill"))
-                        .frame(width: 24, height: 24)
+                    Button {
+                        if isRecording {
+                            model.stopRecording(clearFeedback: true)
+                        } else if hotkey.keyCombination != nil {
+                            model.clearHotkey(hotkey)
+                        } else {
+                            model.startRecording(hotkey, among: bindings)
+                        }
+                    } label: {
+                        Image(systemName: isRecording ? "escape" : (hotkey.keyCombination == nil ? "record.circle" : "xmark.circle.fill"))
+                            .frame(width: 24, height: 24)
+                    }
+                    .accessibilityLabel(actionButtonAccessibilityLabel)
+                    .help(actionButtonAccessibilityLabel)
                 }
-                .accessibilityLabel(actionButtonAccessibilityLabel)
-                .help(actionButtonAccessibilityLabel)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize(horizontal: true, vertical: false)
+                .background(Color.accentColor.opacity(isRecording ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(Color.accentColor.opacity(isRecording ? 0.9 : 0), lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .frame(minWidth: 132)
-            .fixedSize(horizontal: true, vertical: false)
-            .background(Color.accentColor.opacity(isRecording ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 6))
-            .overlay {
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(Color.accentColor.opacity(isRecording ? 0.65 : 0))
-                    .allowsHitTesting(false)
+
+            if let activeFeedback {
+                feedbackView(for: activeFeedback)
             }
         }
     }
@@ -66,11 +77,108 @@ struct HotkeyRecorder: View {
     @ViewBuilder
     private var leadingLabel: some View {
         if isRecording {
-            Text("Type Hotkey")
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: 6, height: 6)
+                Text("Press shortcut… (Esc to cancel)")
+                    .foregroundStyle(Color.accentColor)
+                    .fontWeight(.medium)
+            }
         } else if let combination = hotkey.keyCombination {
-            Text(verbatim: combination.modifiers.symbolicValue + combination.key.stringValue.capitalized)
+            Text(verbatim: formattedShortcut(combination))
         } else {
             Text("Record Hotkey")
+                .foregroundStyle(.secondary)
         }
+    }
+
+    @ViewBuilder
+    private func feedbackView(for feedback: HotkeyRecorderModel.Feedback) -> some View {
+        switch feedback {
+        case .invalidCombination(_, let reason):
+            HStack(spacing: 6) {
+                Image(systemName: "info.circle.fill")
+                    .foregroundStyle(.orange)
+                Text(invalidReasonMessage(for: reason))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.orange.opacity(0.28), lineWidth: 1)
+            }
+
+        case .reservedBySystem(_, let combination):
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text("Shortcut “\(formattedShortcut(combination))” is reserved by macOS. Please choose another combination.")
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Button("Dismiss") {
+                    model.dismissFeedback()
+                }
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.orange.opacity(0.32), lineWidth: 1)
+            }
+
+        case .conflict(let conflict):
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Shortcut “\(formattedShortcut(conflict.combination))” is already assigned to “\(Text(conflict.source.action.recorderTitle))”.")
+                        .font(.caption.weight(.medium))
+                    Text("Replacing it will clear the existing shortcut.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    Button("Cancel", role: .cancel) {
+                        model.dismissFeedback()
+                    }
+                    Button("Replace for New Action") {
+                        model.replace(conflict)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+            }
+        }
+    }
+
+    private func invalidReasonMessage(for reason: HotkeyRecorderModel.InvalidReason) -> LocalizedStringKey {
+        switch reason {
+        case .missingModifier:
+            "Include at least one modifier key (⌘, ⌥, ⌃, or ⇧)."
+        case .shiftOnly:
+            "Shift alone cannot be used; combine it with ⌘, ⌥, or ⌃."
+        }
+    }
+
+    private func formattedShortcut(_ combination: KeyCombination) -> String {
+        combination.modifiers.symbolicValue + combination.key.stringValue.capitalized
     }
 }

@@ -101,20 +101,38 @@ final class MenuBarAppearanceManager: ObservableObject {
 
         Publishers.CombineLatest($configuration, $previewConfiguration)
             .sink { [weak self] configuration, previewConfiguration in
-                guard let self else {
+                self?.syncOverlayPanels(with: configuration, preview: previewConfiguration)
+            }
+            .store(in: &c)
+
+        DistributedNotificationCenter.default()
+            .publisher(for: DistributedNotificationCenter.interfaceThemeChangedNotification)
+            .debounce(for: 0.1, scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, configuration.isDynamic else {
                     return
                 }
-                if needsOverlayPanels(for: configuration, preview: previewConfiguration) {
-                    if overlayPanels.isEmpty {
-                        configureOverlayPanels(with: configuration, preview: previewConfiguration)
-                    }
-                } else if !overlayPanels.isEmpty {
-                    closeOverlayPanels()
+                syncOverlayPanels(with: configuration, preview: previewConfiguration)
+                for panel in overlayPanels {
+                    panel.contentView?.needsDisplay = true
                 }
             }
             .store(in: &c)
 
         cancellables = c
+    }
+
+    private func syncOverlayPanels(
+        with configuration: MenuBarAppearanceConfigurationV2,
+        preview: MenuBarAppearancePartialConfiguration?
+    ) {
+        if needsOverlayPanels(for: configuration, preview: preview) {
+            if overlayPanels.isEmpty {
+                configureOverlayPanels(with: configuration, preview: preview)
+            }
+        } else if !overlayPanels.isEmpty {
+            closeOverlayPanels()
+        }
     }
 
     /// Encodes and persists the given configuration off the main thread.
@@ -183,6 +201,9 @@ final class MenuBarAppearanceManager: ObservableObject {
         guard !overlayPanels.isEmpty else { return }
         let panels = overlayPanels
         overlayPanels.removeAll()
+        for panel in panels {
+            panel.orderOut(nil)
+        }
         DispatchQueue.main.async {
             autoreleasepool {
                 for panel in panels {

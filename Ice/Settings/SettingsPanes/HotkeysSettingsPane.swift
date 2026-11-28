@@ -11,6 +11,7 @@ struct HotkeysSettingsPane: View {
     @ObservedObject var advancedSettingsManager: AdvancedSettingsManager
 
     @StateObject private var recorder = HotkeyRecorderModel()
+    @State private var hostWindow: NSWindow?
 
     var body: some View {
         IceForm {
@@ -31,25 +32,27 @@ struct HotkeysSettingsPane: View {
                 hotkeyRecorder(forAction: .toggleApplicationMenus)
             }
         }
-        .onDisappear { recorder.stopRecording() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
-            recorder.stopRecording()
+        .readWindow(window: $hostWindow)
+        .onDisappear {
+            recorder.stopRecording(clearFeedback: true)
         }
-        .alert("Hotkey is reserved by macOS", isPresented: $recorder.isPresentingReservedByMacOSError) {
-            Button("OK") { }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
+            guard
+                let window = notification.object as? NSWindow,
+                hostWindow == nil || window === hostWindow
+            else {
+                return
+            }
+            recorder.stopRecording(clearFeedback: false)
         }
-        .alert(
-            "Replace existing hotkey?",
-            isPresented: Binding(
-                get: { recorder.conflict != nil },
-                set: { if !$0 { recorder.conflict = nil } }
-            ),
-            presenting: recorder.conflict
-        ) { conflict in
-            Button("Replace") { recorder.replace(conflict) }
-            Button("Cancel", role: .cancel) { }
-        } message: { conflict in
-            Text("This hotkey is assigned to “\(Text(conflict.source.action.recorderTitle))”. Replacing it will clear that action’s hotkey.")
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
+            guard
+                let window = notification.object as? NSWindow,
+                hostWindow == nil || window === hostWindow
+            else {
+                return
+            }
+            recorder.stopRecording(clearFeedback: true)
         }
     }
 

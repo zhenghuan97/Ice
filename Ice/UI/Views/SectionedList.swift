@@ -18,29 +18,37 @@ struct SectionedList<ItemID: Hashable>: View {
     @Binding var items: [SectionedListItem<ItemID>]
 
     @State private var itemFrames = [ItemID: CGRect]()
-
     @State private var scrollIndicatorsFlashTrigger = 0
+    @State private var hostWindow: NSWindow?
 
     let alternateAction: ((ItemID) -> Void)?
     let spacing: CGFloat
 
     private(set) var contentPadding = EdgeInsets()
 
+    private var firstSelectableItem: SectionedListItem<ItemID>? {
+        items.first { $0.isSelectable }
+    }
+
+    private var lastSelectableItem: SectionedListItem<ItemID>? {
+        items.last { $0.isSelectable }
+    }
+
     private var nextSelectableItem: SectionedListItem<ItemID>? {
-        guard
-            let index = items.firstIndex(where: { $0.id == selection }),
-            items.indices.contains(index + 1)
-        else {
+        guard let index = items.firstIndex(where: { $0.id == selection }) else {
+            return firstSelectableItem
+        }
+        guard items.indices.contains(index + 1) else {
             return nil
         }
         return items[(index + 1)...].first { $0.isSelectable }
     }
 
     private var previousSelectableItem: SectionedListItem<ItemID>? {
-        guard
-            let index = items.firstIndex(where: { $0.id == selection }),
-            items.indices.contains(index - 1)
-        else {
+        guard let index = items.firstIndex(where: { $0.id == selection }) else {
+            return lastSelectableItem
+        }
+        guard items.indices.contains(index - 1) else {
             return nil
         }
         return items[...(index - 1)].last { $0.isSelectable }
@@ -80,34 +88,52 @@ struct SectionedList<ItemID: Hashable>: View {
                 }
             }
         }
+        .readWindow(window: $hostWindow)
         .scrollIndicatorsFlash(trigger: scrollIndicatorsFlashTrigger)
-        .onKeyDown(key: .downArrow) {
-            DispatchQueue.main.async {
-                if let nextSelectableItem {
-                    selection = nextSelectableItem.id
-                }
-            }
-        }
-        .onKeyDown(key: .upArrow) {
-            DispatchQueue.main.async {
-                if let previousSelectableItem {
-                    selection = previousSelectableItem.id
-                }
-            }
-        }
         .localEventMonitor(mask: .keyDown) { event in
-            guard event.keyCode == KeyCode.return.rawValue, let selection else {
+            guard
+                let hostWindow,
+                event.window === hostWindow,
+                hostWindow.isVisible,
+                hostWindow.isKeyWindow
+            else {
                 return event
             }
-            let alternate = event.modifierFlags.contains(.option)
-            DispatchQueue.main.async {
-                if alternate, let alternateAction {
-                    alternateAction(selection)
-                } else {
-                    items.first { $0.id == selection }?.action?()
-                }
+            if let textView = hostWindow.firstResponder as? NSTextView, textView.hasMarkedText() {
+                return event
             }
-            return nil
+
+            switch KeyCode(rawValue: Int(event.keyCode)) {
+            case .downArrow:
+                DispatchQueue.main.async {
+                    if let nextSelectableItem {
+                        selection = nextSelectableItem.id
+                    }
+                }
+                return nil
+            case .upArrow:
+                DispatchQueue.main.async {
+                    if let previousSelectableItem {
+                        selection = previousSelectableItem.id
+                    }
+                }
+                return nil
+            case .return, .keypadEnter:
+                guard let selection else {
+                    return event
+                }
+                let alternate = event.modifierFlags.contains(.option)
+                DispatchQueue.main.async {
+                    if alternate, let alternateAction {
+                        alternateAction(selection)
+                    } else {
+                        items.first { $0.id == selection }?.action?()
+                    }
+                }
+                return nil
+            default:
+                return event
+            }
         }
         .task {
             scrollIndicatorsFlashTrigger += 1
@@ -129,7 +155,7 @@ struct SectionedList<ItemID: Hashable>: View {
         .onChange(of: selection) {
             guard let selection else { return }
             if itemFrames[selection] == nil {
-                scrollView.scrollTo(selection)
+                scrollView.scrollTo(selection, anchor: .center)
             } else if let direction = scrollDirection(for: selection, geometry: geometry) {
                 let anchor: UnitPoint = switch direction {
                 case .up: .top
@@ -145,10 +171,10 @@ struct SectionedList<ItemID: Hashable>: View {
             return nil
         }
         let geometryFrame = geometry.frame(in: .global)
-        if selectionFrame.minY <= geometryFrame.minY + contentPadding.top {
+        if selectionFrame.minY < geometryFrame.minY + contentPadding.top {
             return .up
         }
-        if selectionFrame.maxY >= geometryFrame.maxY - contentPadding.bottom {
+        if selectionFrame.maxY > geometryFrame.maxY - contentPadding.bottom {
             return .down
         }
         return nil
@@ -195,20 +221,29 @@ struct SectionedListItem<ID: Hashable> {
 // MARK: - SectionedListItemView
 
 private struct SectionedListItemView<ItemID: Hashable>: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var selection: ItemID?
     @Binding var itemFrames: [ItemID: CGRect]
     @State private var isHovering = false
 
     let item: SectionedListItem<ItemID>
 
+    private var isSelected: Bool {
+        item.isSelectable && selection == item.id
+    }
+
     var body: some View {
         ZStack {
-            if item.isSelectable {
-                if selection == item.id {
-                    itemBackground.opacity(0.5)
-                } else if isHovering {
-                    itemBackground.opacity(0.25)
-                }
+            if isSelected {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.accentColor.opacity(colorScheme == .dark ? 0.30 : 0.16))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(Color.accentColor.opacity(colorScheme == .dark ? 0.52 : 0.34), lineWidth: 1)
+                    }
+            } else if item.isSelectable && isHovering {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05))
             }
             item.content
         }
@@ -218,21 +253,22 @@ private struct SectionedListItemView<ItemID: Hashable>: View {
             isHovering = hovering
         }
         .onTapGesture {
-            selection = item.id
+            if item.isSelectable {
+                selection = item.id
+            }
         }
         .simultaneousGesture(
             TapGesture(count: 2).onEnded {
-                item.action?()
+                if item.isSelectable {
+                    item.action?()
+                }
             }
         )
         .onFrameChange(in: .global) { frame in
             itemFrames[item.id] = frame
         }
-    }
-
-    @ViewBuilder
-    private var itemBackground: some View {
-        VisualEffectView(material: .selection, blendingMode: .withinWindow)
-            .clipShape(RoundedRectangle(cornerRadius: 5, style: .circular))
+        .onDisappear {
+            itemFrames.removeValue(forKey: item.id)
+        }
     }
 }

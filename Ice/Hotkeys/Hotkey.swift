@@ -30,6 +30,9 @@ final class Hotkey: ObservableObject {
     }
 
     func assignAppState(_ appState: AppState) {
+        guard self.appState !== appState else {
+            return
+        }
         self.appState = appState
         enable()
     }

@@ -36,8 +36,10 @@ final class MenuBarAppearanceEditorPanel: NSPanel {
             .publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .sink { [weak self] _ in
                 self?.orderOut(self)
-                NSColorPanel.shared.close()
-                NSColorPanel.shared.hidesOnDeactivate = true
+                SharedColorPanelCoordinator.shared.closePanel()
+                if NSColorPanel.sharedColorPanelExists {
+                    NSColorPanel.shared.hidesOnDeactivate = true
+                }
             }
             .store(in: &c)
 
@@ -69,8 +71,10 @@ extension MenuBarAppearanceEditorPanel: NSPopoverDelegate {
         if let popover = notification.object as? MenuBarAppearanceEditorPopover {
             popover.mouseDownMonitor.stop()
             orderOut(popover)
-            NSColorPanel.shared.close()
-            NSColorPanel.shared.hidesOnDeactivate = true
+            SharedColorPanelCoordinator.shared.closePanel()
+            if NSColorPanel.sharedColorPanelExists {
+                NSColorPanel.shared.hidesOnDeactivate = true
+            }
         }
     }
 }

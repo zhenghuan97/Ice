@@ -19,6 +19,7 @@ struct MenuBarAppearanceEditor: View {
     @State private var previewsSystemBar = false
     @State private var showsPresets = false
     @State private var showsDetails = false
+    @State private var hostWindow: NSWindow?
 
     private var partialKey: WritableKeyPath<MenuBarAppearanceConfigurationV2, MenuBarAppearancePartialConfiguration> {
         guard appearanceManager.configuration.isDynamic else {
@@ -130,6 +131,7 @@ struct MenuBarAppearanceEditor: View {
                     ResetAppearanceButton {
                         previewsSystemBar = false
                         appearanceManager.previewConfiguration = nil
+                        SharedColorPanelCoordinator.shared.closePanel()
                         appearanceManager.configuration = .defaultConfiguration
                     }
                     .controlSize(.large)
@@ -137,19 +139,24 @@ struct MenuBarAppearanceEditor: View {
                 }
             }
         }
+        .readWindow(window: $hostWindow)
         .task {
             // Let the preview and the presets lay out on separate display frames.
-            try? await Task.sleep(for: .milliseconds(16))
+            try? await Task.sleep(for: .milliseconds(8))
             guard !Task.isCancelled else { return }
             showsPresets = true
-            try? await Task.sleep(for: .milliseconds(16))
+            try? await Task.sleep(for: .milliseconds(8))
             guard !Task.isCancelled else { return }
             showsDetails = true
         }
         .onChange(of: partialKey) {
             darkWallpaper = appearance == .dark
+            SharedColorPanelCoordinator.shared.closePanel()
             if !appearanceManager.configuration.isDynamic {
                 previewsSystemBar = false
+                appearanceManager.previewConfiguration = nil
+            } else if previewsSystemBar {
+                appearanceManager.previewConfiguration = partial.wrappedValue
             }
         }
         .onChange(of: previewsSystemBar) {
@@ -160,16 +167,29 @@ struct MenuBarAppearanceEditor: View {
                 appearanceManager.previewConfiguration = partial.wrappedValue
             }
         }
-        .onDisappear {
-            if previewsSystemBar {
-                previewsSystemBar = false
-                appearanceManager.previewConfiguration = nil
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
+            guard
+                let closingWindow = notification.object as? NSWindow,
+                closingWindow === hostWindow
+            else {
+                return
             }
-            if NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible {
-                NSColorPanel.shared.close()
-            }
-            appearanceManager.flushConfiguration()
+            cleanupEditorState()
         }
+        .onDisappear {
+            cleanupEditorState()
+        }
+    }
+
+    private func cleanupEditorState() {
+        if previewsSystemBar {
+            previewsSystemBar = false
+        }
+        if appearanceManager.previewConfiguration != nil {
+            appearanceManager.previewConfiguration = nil
+        }
+        SharedColorPanelCoordinator.shared.closePanel()
+        appearanceManager.flushConfiguration()
     }
 
     private var presetButtons: some View {
@@ -179,6 +199,9 @@ struct MenuBarAppearanceEditor: View {
             Button {
                 var configuration = appearanceManager.configuration
                 preset.apply(to: &configuration, partialKey: partialKey)
+                if previewsSystemBar {
+                    appearanceManager.previewConfiguration = configuration[keyPath: partialKey]
+                }
                 appearanceManager.configuration = configuration
             } label: {
                 VStack(alignment: .leading, spacing: 3) {

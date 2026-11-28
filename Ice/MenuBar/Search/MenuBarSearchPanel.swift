@@ -51,11 +51,18 @@ final class MenuBarSearchPanel: NSPanel {
     private lazy var keyDownMonitor = LocalEventMonitor(
         mask: [.keyDown]
     ) { [weak self] event in
-        if event.window === self, KeyCode(rawValue: Int(event.keyCode)) == .escape {
-            self?.close()
-            return nil
+        guard
+            let self,
+            event.window === self,
+            KeyCode(rawValue: Int(event.keyCode)) == .escape
+        else {
+            return event
         }
-        return event
+        if let textView = firstResponder as? NSTextView, textView.hasMarkedText() {
+            return event
+        }
+        close()
+        return nil
     }
 
     /// Overridden to always be `true`.
@@ -133,6 +140,7 @@ final class MenuBarSearchPanel: NSPanel {
         refreshTask = nil
 
         prepareContent()
+        search.presentationCount += 1
 
         // Calculate the top left position.
         let topLeft = CGPoint(
@@ -189,6 +197,7 @@ final class MenuBarSearchPanel: NSPanel {
 
 private final class MenuBarSearchState: ObservableObject {
     @Published var text = ""
+    @Published var presentationCount = 0
 }
 
 private final class MenuBarSearchHostingView: NSHostingView<AnyView> {
@@ -232,16 +241,28 @@ private struct MenuBarSearchContentView: View {
         case item(MenuBarItemInfo)
     }
 
+    private struct SearchEntry {
+        let listItem: ListItem
+        let displayName: String
+        let englishDisplayName: String
+        let primaryTerms: [String]
+        let secondaryTerms: [String]
+    }
+
     @EnvironmentObject var itemManager: MenuBarItemManager
     @ObservedObject var search: MenuBarSearchState
     @State private var displayedItems = [SectionedListItem<ItemID>]()
     @State private var selection: ItemID?
     @State private var focusRequest = 0
 
-    private let fuse = Fuse(threshold: 0.5)
+    private let fuse = Fuse(threshold: 0.38)
 
     let closePanel: () -> Void
     let menuBarColor: () -> CGColor?
+
+    private var trimmedQuery: String {
+        search.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -251,21 +272,20 @@ private struct MenuBarSearchContentView: View {
                 MenuBarSearchField(text: $search.text, focusRequest: focusRequest)
                     .frame(height: 22)
                 if !search.text.isEmpty {
-                    Button {
-                        search.text = ""
-                        focusRequest += 1
-                    } label: {
+                    Button(action: clearSearch) {
                         Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
+                    .help("Clear search")
                 }
             }
             .padding(15)
 
             Divider()
 
-            SectionedList(selection: $selection, items: $displayedItems) { id in
+            SectionedList(selection: $selection, items: $displayedItems, spacing: 2) { id in
                 if let item = menuBarItem(for: id) {
                     performAction(for: item, mouseButton: .right)
                 }
@@ -274,7 +294,7 @@ private struct MenuBarSearchContentView: View {
             .scrollContentBackground(.hidden)
             .overlay {
                 if !displayedItems.contains(where: { $0.isSelectable }) {
-                    ContentUnavailableView("No matching items", systemImage: "magnifyingglass")
+                    emptyStateView
                 }
             }
 
@@ -282,16 +302,18 @@ private struct MenuBarSearchContentView: View {
                 .offset(y: 1)
                 .zIndex(1)
 
-            HStack {
+            HStack(spacing: 8) {
                 SettingsButton {
                     closePanel()
                     itemManager.appState?.appDelegate?.openSettingsWindow()
                 }
 
-                Text("↑↓ Select · ⌥↩ Right-click")
+                Text("↑↓ Select · ↩ Click · ⌥↩ Right-click · Esc Close")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Spacer()
+                    .lineLimit(1)
+
+                Spacer(minLength: 8)
 
                 if
                     let selection,
@@ -302,12 +324,18 @@ private struct MenuBarSearchContentView: View {
                     }
                 }
             }
-            .padding(5)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
             .background(.thinMaterial)
         }
         .onChange(of: search.text) {
             updateDisplayedItems()
             selectFirstDisplayedItem()
+        }
+        .onChange(of: search.presentationCount) {
+            updateDisplayedItems()
+            selectFirstDisplayedItem()
+            focusRequest += 1
         }
         .onChange(of: itemManager.itemCache, initial: true) {
             updateDisplayedItems()
@@ -317,27 +345,56 @@ private struct MenuBarSearchContentView: View {
         }
     }
 
+    @ViewBuilder
+    private var emptyStateView: some View {
+        if !trimmedQuery.isEmpty {
+            ContentUnavailableView {
+                Label("No matching menu bar items", systemImage: "magnifyingglass")
+            } description: {
+                Text("Try a different keyword or clear your search.")
+            } actions: {
+                Button("Clear search", action: clearSearch)
+                    .buttonStyle(.borderedProminent)
+            }
+        } else {
+            ContentUnavailableView("No menu bar items found", systemImage: "menubar.rectangle")
+        }
+    }
+
+    private func clearSearch() {
+        search.text = ""
+        focusRequest += 1
+    }
+
     private func selectFirstDisplayedItem() {
         selection = displayedItems.first { $0.isSelectable }?.id
     }
 
     private func updateDisplayedItems() {
-        let searchItems: [(listItem: ListItem, title: String, aliases: [String])] = MenuBarSection.Name.allCases.reduce(into: []) { items, section in
+        let query = trimmedQuery
+        var allItems = [ListItem]()
+        var entries = [SearchEntry]()
+
+        for section in MenuBarSection.Name.allCases {
             if itemManager.appState?.menuBarManager.section(withName: section)?.isEnabled == false {
-                return
+                continue
             }
 
             let sectionItems = itemManager.itemCache.managedItems(for: section)
-            guard !sectionItems.isEmpty else { return }
+            guard !sectionItems.isEmpty else { continue }
 
-            let headerItem = ListItem.header(id: .header(section)) {
-                Text(section.localizedDisplayString)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 10)
+            if query.isEmpty {
+                let headerItem = ListItem.header(id: .header(section)) {
+                    Text(section.localizedDisplayString)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 8)
+                        .padding(.bottom, 4)
+                }
+                allItems.append(headerItem)
             }
-            items.append((headerItem, section.displayString, []))
 
             for item in sectionItems.reversed() {
                 let listItem = ListItem.item(id: .item(item.info)) {
@@ -345,35 +402,60 @@ private struct MenuBarSearchContentView: View {
                 } content: {
                     MenuBarSearchItemView(item: item, section: section, menuBarColor: menuBarColor)
                 }
-                var aliases = [String]()
-                if !search.text.isEmpty {
-                    let app = item.owningApplication
-                    aliases = [
-                        item.englishDisplayName, item.title, item.ownerName,
-                        app?.localizedName, app?.bundleURL?.deletingPathExtension().lastPathComponent,
-                    ].compactMap { $0 }
+                if query.isEmpty {
+                    allItems.append(listItem)
+                } else {
+                    let terms = MenuBarSearchMatcher.searchTerms(for: item)
+                    entries.append(
+                        SearchEntry(
+                            listItem: listItem,
+                            displayName: item.displayName,
+                            englishDisplayName: item.englishDisplayName,
+                            primaryTerms: terms.primary,
+                            secondaryTerms: terms.secondary
+                        )
+                    )
                 }
-                items.append((listItem, item.displayName, aliases))
             }
         }
 
-        if search.text.isEmpty {
-            displayedItems = searchItems.map { $0.listItem }
-        } else {
-            let selectableItems = searchItems.compactMap { searchItem in
-                if searchItem.listItem.isSelectable {
-                    return searchItem
-                }
-                return nil
-            }
-            let results = fuse.searchSync(search.text, in: selectableItems.map { $0.title })
-            let direct = selectableItems.indices.filter { index in
-                let item = selectableItems[index]
-                return ([item.title] + item.aliases).contains { $0.localizedCaseInsensitiveContains(search.text) }
-            }
-            let matched = Set(direct)
-            displayedItems = (direct + results.map(\.index).filter { !matched.contains($0) }).map { selectableItems[$0].listItem }
+        if query.isEmpty {
+            displayedItems = allItems
+            return
         }
+
+        let tokens = MenuBarSearchMatcher.queryTokens(from: query)
+        var tier0 = [Int]()
+        var tier1 = [Int]()
+        var tier2 = [Int]()
+
+        for (index, entry) in entries.enumerated() {
+            if let tier = MenuBarSearchMatcher.matchTier(
+                tokens: tokens,
+                primaryTerms: entry.primaryTerms,
+                secondaryTerms: entry.secondaryTerms
+            ) {
+                switch tier {
+                case 0: tier0.append(index)
+                case 1: tier1.append(index)
+                default: tier2.append(index)
+                }
+            }
+        }
+
+        var orderedIndices = tier0 + tier1 + tier2
+        var matched = Set(orderedIndices)
+
+        if query.count >= 2 {
+            let localizedFuzzy = fuse.searchSync(query, in: entries.map(\.displayName))
+            let englishFuzzy = fuse.searchSync(query, in: entries.map(\.englishDisplayName))
+            let combinedFuzzy = (localizedFuzzy + englishFuzzy).sorted { $0.diffScore < $1.diffScore }
+            for result in combinedFuzzy where matched.insert(result.index).inserted {
+                orderedIndices.append(result.index)
+            }
+        }
+
+        displayedItems = orderedIndices.map { entries[$0].listItem }
     }
 
     private func menuBarItem(for selection: ItemID) -> MenuBarItem? {
@@ -391,6 +473,166 @@ private struct MenuBarSearchContentView: View {
             try await Task.sleep(for: .milliseconds(25))
             itemManager.tempShowItem(item, clickWhenFinished: true, mouseButton: mouseButton)
         }
+    }
+}
+
+@MainActor
+private enum MenuBarSearchMatcher {
+    struct QueryToken {
+        let folded: String
+        let compact: String
+    }
+
+    private static var bundleNameCache = [URL: [String]]()
+
+    private static let systemExtraAliases: [String: [String]] = [
+        "Wi-Fi": ["Wi-Fi", "wifi", "无线局域网", "无线网络", "网络"],
+        "Clock": ["Clock", "时钟", "时间", "日期"],
+        "Battery": ["Battery", "电池", "电量", "电源"],
+        "Bluetooth": ["Bluetooth", "蓝牙"],
+        "Sound": ["Sound", "声音", "音量", "audio", "volume"],
+        "Control Center": ["Control Center", "控制中心"],
+        "Spotlight": ["Spotlight", "聚焦", "搜索"],
+        "Focus": ["Focus", "专注模式", "勿扰"],
+        "Display": ["Display", "显示器", "屏幕", "亮度", "brightness"],
+        "AirDrop": ["AirDrop", "隔空投送"],
+        "Input Menu": ["Input Menu", "输入法", "输入法菜单", "keyboard"],
+        "Time Machine": ["Time Machine", "时间机器", "备份"],
+        "Screen Mirroring": ["Screen Mirroring", "屏幕镜像", "隔空播放", "airplay"],
+        "Stage Manager": ["Stage Manager", "台前调度"],
+        "Fast User Switching": ["Fast User Switching", "快速用户切换", "用户"],
+        "Now Playing": ["Now Playing", "播放中", "音乐"],
+        "Accessibility Shortcuts": ["Accessibility Shortcuts", "辅助功能"],
+        "Keyboard Brightness": ["Keyboard Brightness", "键盘亮度"],
+        "Passwords": ["Passwords", "密码"],
+    ]
+
+    static func queryTokens(from query: String) -> [QueryToken] {
+        query
+            .split(whereSeparator: \.isWhitespace)
+            .map { substring in
+                let raw = String(substring)
+                return QueryToken(folded: fold(raw), compact: compact(raw))
+            }
+            .filter { !$0.folded.isEmpty || !$0.compact.isEmpty }
+    }
+
+    static func searchTerms(for item: MenuBarItem) -> (primary: [String], secondary: [String]) {
+        let app = item.owningApplication
+        var primary = [
+            item.displayName,
+            item.englishDisplayName,
+            app?.localizedName,
+            app?.bundleURL?.deletingPathExtension().lastPathComponent,
+        ].compactMap(normalizedCandidate)
+
+        if let bundleURL = app?.bundleURL {
+            primary.append(contentsOf: bundleNames(for: bundleURL))
+        }
+
+        var secondary = [
+            item.title,
+            item.ownerName,
+            item.axIdentifier,
+            item.info.title,
+            item.info.namespace.rawValue,
+        ].compactMap(normalizedCandidate)
+
+        if let aliases = systemExtraAliases[item.englishDisplayName] {
+            secondary.append(contentsOf: aliases)
+        }
+
+        return (unique(primary), unique(secondary))
+    }
+
+    static func matchTier(
+        tokens: [QueryToken],
+        primaryTerms: [String],
+        secondaryTerms: [String]
+    ) -> Int? {
+        guard !tokens.isEmpty else {
+            return nil
+        }
+
+        let primaryNormalized = primaryTerms.map { (folded: fold($0), compact: compact($0)) }
+        let secondaryNormalized = secondaryTerms.map { (folded: fold($0), compact: compact($0)) }
+        let allNormalized = primaryNormalized + secondaryNormalized
+
+        guard tokens.allSatisfy({ token in
+            allNormalized.contains { candidate in
+                matches(token: token, candidate: candidate)
+            }
+        }) else {
+            return nil
+        }
+
+        let allInPrimary = tokens.allSatisfy { token in
+            primaryNormalized.contains { candidate in
+                matches(token: token, candidate: candidate)
+            }
+        }
+        guard allInPrimary else {
+            return 2
+        }
+
+        let hasPrefixHit = tokens.allSatisfy { token in
+            primaryNormalized.contains { candidate in
+                (!token.folded.isEmpty && candidate.folded.hasPrefix(token.folded)) ||
+                    (!token.compact.isEmpty && candidate.compact.hasPrefix(token.compact))
+            }
+        }
+        return hasPrefixHit ? 0 : 1
+    }
+
+    private static func matches(
+        token: QueryToken,
+        candidate: (folded: String, compact: String)
+    ) -> Bool {
+        if !token.folded.isEmpty && candidate.folded.contains(token.folded) {
+            return true
+        }
+        if !token.compact.isEmpty && candidate.compact.contains(token.compact) {
+            return true
+        }
+        return false
+    }
+
+    private static func bundleNames(for url: URL) -> [String] {
+        if let cached = bundleNameCache[url] {
+            return cached
+        }
+        let info = Bundle(url: url)?.infoDictionary
+        let names = [
+            info?["CFBundleDisplayName"] as? String,
+            info?["CFBundleName"] as? String,
+        ].compactMap(normalizedCandidate)
+        bundleNameCache[url] = names
+        return names
+    }
+
+    private static func normalizedCandidate(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    private static func unique(_ values: [String]) -> [String] {
+        var seen = Set<String>()
+        return values.filter { seen.insert($0).inserted }
+    }
+
+    private static func fold(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+    }
+
+    private static func compact(_ text: String) -> String {
+        let folded = fold(text)
+        return String(folded.unicodeScalars.filter { scalar in
+            !CharacterSet.whitespacesAndNewlines.contains(scalar) &&
+                !CharacterSet.punctuationCharacters.contains(scalar) &&
+                !CharacterSet.symbols.contains(scalar)
+        })
     }
 }
 
@@ -456,6 +698,14 @@ private struct MenuBarSearchField: NSViewRepresentable {
 
         func focus() {
             window?.makeFirstResponder(self)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window, window.isKeyWindow else {
+                    return
+                }
+                if window.firstResponder !== self && window.firstResponder !== currentEditor() {
+                    window.makeFirstResponder(self)
+                }
+            }
         }
     }
 }
@@ -514,6 +764,7 @@ private let controlCenterIcon: NSImage? = {
 }()
 
 private struct MenuBarSearchItemView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var imageCache: MenuBarItemImageCache
 
     let item: MenuBarItem
@@ -544,7 +795,7 @@ private struct MenuBarSearchItemView: View {
     }
 
     var body: some View {
-        HStack {
+        HStack(spacing: 10) {
             if let appIcon {
                 Image(nsImage: appIcon)
                     .resizable()
@@ -552,36 +803,61 @@ private struct MenuBarSearchItemView: View {
                     .frame(width: 24, height: 24)
             }
             Text(item.displayName)
-            Spacer()
+                .lineLimit(1)
+            Spacer(minLength: 8)
             Text(section.localizedDisplayString)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
-                .background(.quaternary, in: Capsule())
+                .background(.primary.opacity(colorScheme == .dark ? 0.1 : 0.06), in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.16 : 0.1), lineWidth: 0.5)
+                }
             imageViewWithBackground
         }
-        .padding(8)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
     }
 
     @ViewBuilder
     private var imageViewWithBackground: some View {
         if let image {
-            let sampledColor = menuBarColor()
-            // Preserve thin strokes and wide clock text when sampling the glyph.
-            let average = imageCache.images[item.info]?.averageColor(alphaThreshold: 0.18, sampleLimit: 128)
-            let brightness = average.flatMap { color in
-                color.brightness.map { $0 / max(0.01, color.alpha) }
-            }.flatMap { $0.isFinite ? $0 : nil }
-            let isLight = (brightness ?? 1) > 0.58
-            let matchesMenuBar = sampledColor?.brightness.map { isLight ? $0 < 0.46 : $0 > 0.62 } ?? false
-            let background = matchesMenuBar ? sampledColor.map(Color.init(cgColor:)) : nil
-            let shape = RoundedRectangle(cornerRadius: 5)
+            let background = previewBackgroundColor
+            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
             Image(nsImage: image)
-                .frame(minWidth: item.frame.width, minHeight: 24)
-                .background(background ?? (isLight ? Color(white: 0.22) : Color(white: 0.92)), in: shape)
+                .padding(.horizontal, 5)
+                .frame(minWidth: max(28, item.frame.width), minHeight: 24)
+                .background(background, in: shape)
                 .clipShape(shape)
-                .overlay { shape.strokeBorder(.primary.opacity(0.15)) }
+                .overlay {
+                    shape.strokeBorder(.primary.opacity(colorScheme == .dark ? 0.22 : 0.14), lineWidth: 0.75)
+                }
         }
+    }
+
+    private var previewBackgroundColor: Color {
+        let sampledColor = menuBarColor()
+        // Preserve thin strokes and wide clock text when sampling the glyph.
+        let average = imageCache.images[item.info]?.averageColor(alphaThreshold: 0.18, sampleLimit: 128)
+        let components = average?.converted(to: CGColorSpaceCreateDeviceRGB(), intent: .defaultIntent, options: nil)?.components
+        let alpha = max(0.01, average?.alpha ?? 1)
+        let red = min(1, max(0, (components?[0] ?? 1) / alpha))
+        let green = min(1, max(0, (components?[1] ?? 1) / alpha))
+        let blue = min(1, max(0, (components?[2] ?? 1) / alpha))
+        let luminance = (0.299 * red) + (0.587 * green) + (0.114 * blue)
+        let saturation = max(red, max(green, blue)) - min(red, min(green, blue))
+        let isLightGlyph = luminance > 0.56
+
+        if
+            saturation < 0.22,
+            let sampledColor,
+            let menuBarBrightness = sampledColor.brightness,
+            abs(luminance - menuBarBrightness) >= 0.45
+        {
+            return Color(cgColor: sampledColor)
+        }
+        return isLightGlyph ? Color(white: 0.18) : Color(white: 0.94)
     }
 }

@@ -3,16 +3,18 @@
 //  Ice
 //
 
-import Combine
 import SwiftUI
 
 struct CustomGradientPicker: View {
+    private static let handleWidth: CGFloat = 8
+    private static let barWidth: CGFloat = 200
+
     @Binding var gradient: CustomGradient
-    @State private var selectedStop: ColorStop?
-    @State private var zOrderedStops: [ColorStop]
+    @State private var selectedStopIndex: Int?
+    @State private var zOrderIndices: [Int]
     @State private var window: NSWindow?
     @State private var globalFrame = CGRect.zero
-    @State private var cancellables = Set<AnyCancellable>()
+    @State private var panelOwnerID = UUID()
 
     let supportsOpacity: Bool
     let allowsEmptySelections: Bool
@@ -35,10 +37,17 @@ struct CustomGradientPicker: View {
         mode: NSColorPanel.Mode
     ) {
         self._gradient = gradient
-        self.zOrderedStops = gradient.wrappedValue.stops
+        self._zOrderIndices = State(initialValue: Array(gradient.wrappedValue.stops.indices))
         self.supportsOpacity = supportsOpacity
         self.allowsEmptySelections = allowsEmptySelections
         self.mode = mode
+    }
+
+    private var hasValidSelection: Bool {
+        guard let selectedStopIndex else {
+            return false
+        }
+        return gradient.stops.indices.contains(selectedStopIndex)
     }
 
     var body: some View {
@@ -53,7 +62,7 @@ struct CustomGradientPicker: View {
                     }
                 }
                 toolButton("Remove Color Stop", symbol: "minus", action: deleteSelectedStop)
-                    .disabled(selectedStop == nil)
+                    .disabled(!hasValidSelection)
                 toolButton("Distribute Color Stops", symbol: "distribute.horizontal.center", action: distributeStops)
                     .disabled(gradient.stops.count < 2)
             }
@@ -61,7 +70,7 @@ struct CustomGradientPicker: View {
             Text("Click the bar to add a stop · Double-click a stop to distribute · Press Delete to remove")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: 200, alignment: .leading)
+                .frame(maxWidth: Self.barWidth, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .onFrameChange(in: .global) { frame in
@@ -71,7 +80,7 @@ struct CustomGradientPicker: View {
         }
         .localEventMonitor(mask: .leftMouseDown) { event in
             guard
-                selectedStop != nil,
+                hasValidSelection,
                 let window = event.window,
                 self.window === window
             else {
@@ -83,21 +92,39 @@ struct CustomGradientPicker: View {
             }
             let flippedLocation = CGPoint(x: locationInWindow.x, y: window.frame.height - locationInWindow.y)
             if !globalFrame.contains(flippedLocation) {
-                endSelection()
+                let ownerID = panelOwnerID
+                selectedStopIndex = nil
+                // Defer release so another color picker clicked in the same event can claim ownership first.
+                DispatchQueue.main.async {
+                    SharedColorPanelCoordinator.shared.release(ownerID: ownerID, closePanel: true)
+                }
             }
             return event
         }
         .localEventMonitor(mask: .keyDown) { event in
-            guard event.keyCode == KeyCode.delete.rawValue, selectedStop != nil, event.window === window else {
+            guard
+                hasValidSelection,
+                let window,
+                event.window === window,
+                window.isKeyWindow,
+                !(window.firstResponder is NSTextView),
+                event.modifierFlags.isDisjoint(with: [.command, .option, .control])
+            else {
                 return event
             }
-            deleteSelectedStop()
-            return nil
+            switch KeyCode(rawValue: Int(event.keyCode)) {
+            case .delete, .forwardDelete:
+                deleteSelectedStop()
+                return nil
+            case .escape:
+                endSelection(closePanel: true)
+                return nil
+            default:
+                return event
+            }
         }
         .onDisappear {
-            if selectedStop != nil {
-                endSelection()
-            }
+            endSelection(closePanel: true)
         }
     }
 
@@ -109,23 +136,68 @@ struct CustomGradientPicker: View {
         .help(title)
     }
 
-    private func endSelection() {
-        cancellables.removeAll()
-        selectedStop = nil
-        NSColorPanel.shared.close()
+    private func selectStop(at index: Int, openColorPanel: Bool = true) {
+        guard gradient.stops.indices.contains(index) else {
+            return
+        }
+        selectedStopIndex = index
+        bringToFront(index)
+        guard openColorPanel else {
+            return
+        }
+        let color = NSColor(cgColor: gradient.stops[index].color) ?? .black
+        SharedColorPanelCoordinator.shared.claim(
+            ownerID: panelOwnerID,
+            color: color,
+            supportsOpacity: supportsOpacity,
+            mode: mode,
+            hostWindow: window,
+            onColorChange: { newColor in
+                guard
+                    let activeIndex = selectedStopIndex,
+                    gradient.stops.indices.contains(activeIndex)
+                else {
+                    return
+                }
+                let resolvedColor = supportsOpacity ? newColor : newColor.withAlphaComponent(1)
+                let cgColor = resolvedColor.cgColor
+                if gradient.stops[activeIndex].color != cgColor {
+                    gradient.stops[activeIndex].color = cgColor
+                }
+            },
+            onDeactivate: {
+                if selectedStopIndex != nil {
+                    selectedStopIndex = nil
+                }
+            }
+        )
+    }
+
+    private func bringToFront(_ index: Int) {
+        zOrderIndices.removeAll { $0 == index }
+        zOrderIndices.append(index)
+    }
+
+    private func endSelection(closePanel: Bool) {
+        selectedStopIndex = nil
+        SharedColorPanelCoordinator.shared.release(ownerID: panelOwnerID, closePanel: closePanel)
     }
 
     private func deleteSelectedStop() {
-        guard let selectedStop, let index = gradient.stops.firstIndex(of: selectedStop) else {
+        guard
+            let selectedStopIndex,
+            gradient.stops.indices.contains(selectedStopIndex)
+        else {
             return
         }
-        endSelection()
-        gradient.stops.remove(at: index)
+        endSelection(closePanel: true)
+        gradient.stops.remove(at: selectedStopIndex)
+        zOrderIndices = Array(gradient.stops.indices)
     }
 
     private func distributeStops() {
-        if selectedStop != nil {
-            endSelection()
+        if hasValidSelection {
+            endSelection(closePanel: true)
         }
         let stops = gradient.sortedStops
         gradient.stops = stops.enumerated().map { index, stop in
@@ -133,6 +205,7 @@ struct CustomGradientPicker: View {
             stop.location = stops.count == 1 ? 0.5 : CGFloat(index) / CGFloat(stops.count - 1)
             return stop
         }
+        zOrderIndices = Array(gradient.stops.indices)
     }
 
     private var stopBar: some View {
@@ -142,7 +215,7 @@ struct CustomGradientPicker: View {
                 borderView
             }
             .shadow(radius: 1)
-            .frame(width: 200, height: 18)
+            .frame(width: Self.barWidth, height: 18)
             .overlay {
                 GeometryReader { geometry in
                     insertionReader(geometry: geometry)
@@ -199,11 +272,11 @@ struct CustomGradientPicker: View {
                 guard frame.contains(location) else {
                     return
                 }
-                let width = frame.width - 10
-                guard width > 0 else {
+                let usableWidth = frame.width - Self.handleWidth
+                guard usableWidth > 0 else {
                     return
                 }
-                let stopLocation = (location.x / width) - (6 / width)
+                let stopLocation = (location.x - (Self.handleWidth / 2)) / usableWidth
                 insertStop(at: stopLocation, select: true)
             }
     }
@@ -213,13 +286,13 @@ struct CustomGradientPicker: View {
         ForEach(gradient.stops.indices, id: \.self) { index in
             CustomGradientPickerHandle(
                 gradient: $gradient,
-                selectedStop: $selectedStop,
-                zOrderedStops: $zOrderedStops,
-                cancellables: $cancellables,
+                isSelected: selectedStopIndex == index,
+                zIndex: Double(zOrderIndices.firstIndex(of: index) ?? index),
                 index: index,
-                supportsOpacity: supportsOpacity,
-                mode: mode,
+                width: Self.handleWidth,
                 geometry: geometry,
+                onSelect: { selectStop(at: index, openColorPanel: true) },
+                onDragStart: { bringToFront(index) },
                 distributeStops: distributeStops
             )
         }
@@ -241,14 +314,20 @@ struct CustomGradientPicker: View {
             ColorStop(color: .black, location: location)
         }
         gradient.stops.append(newStop)
+        let insertedIndex = gradient.stops.count - 1
+        zOrderIndices.append(insertedIndex)
         if select {
-            DispatchQueue.main.async {
-                self.selectedStop = newStop
-            }
+            selectStop(at: insertedIndex, openColorPanel: true)
         }
     }
 
     private func gradientChanged(to gradient: CustomGradient) {
+        if let selectedStopIndex, !gradient.stops.indices.contains(selectedStopIndex) {
+            endSelection(closePanel: true)
+        }
+        if zOrderIndices.count != gradient.stops.count {
+            zOrderIndices = Array(gradient.stops.indices)
+        }
         if allowsEmptySelections {
             return
         }
@@ -272,17 +351,15 @@ struct CustomGradientPicker: View {
 
 private struct CustomGradientPickerHandle: View {
     @Binding var gradient: CustomGradient
-    @Binding var selectedStop: ColorStop?
-    @Binding var zOrderedStops: [ColorStop]
-    @Binding var cancellables: Set<AnyCancellable>
-    @State private var canActivate = true
 
+    let isSelected: Bool
+    let zIndex: Double
     let index: Int
-    let supportsOpacity: Bool
-    let mode: NSColorPanel.Mode
+    let width: CGFloat
     let geometry: GeometryProxy
+    let onSelect: () -> Void
+    let onDragStart: () -> Void
     let distributeStops: () -> Void
-    let width: CGFloat = 8
     let height: CGFloat = 22
 
     private var stop: ColorStop? {
@@ -312,16 +389,19 @@ private struct CustomGradientPickerHandle: View {
                 }
                 .frame(width: width, height: height)
                 .overlay {
-                    selectionIndicator(isSelected: selectedStop == stop)
+                    selectionIndicator
                 }
+                .scaleEffect(isSelected ? 1.12 : 1)
                 .offset(
                     x: (geometry.size.width - width) * stop.location,
                     y: (geometry.size.height - height) / 2
                 )
-                .shadow(radius: 1)
+                .shadow(color: .black.opacity(isSelected ? 0.35 : 0.2), radius: isSelected ? 2 : 1)
+                .contentShape(Rectangle().inset(by: -3))
                 .gesture(
-                    DragGesture(minimumDistance: 5)
+                    DragGesture(minimumDistance: 2)
                         .onChanged { value in
+                            onDragStart()
                             update(
                                 with: value.location.x,
                                 shouldSnap: abs(value.velocity.width) <= 75
@@ -335,22 +415,8 @@ private struct CustomGradientPickerHandle: View {
                         }
                 )
                 .onTapGesture(count: 2, perform: distributeStops)
-                .onTapGesture {
-                    selectedStop = stop
-                }
-                .zIndex(Double(zOrderedStops.firstIndex(of: stop) ?? 0))
-                .onChange(of: selectedStop == stop) { _, isSelected in
-                    if isSelected {
-                        activate()
-                    } else {
-                        deactivate(closePanel: selectedStop == nil)
-                    }
-                }
-                .onKeyDown(key: .escape) {
-                    if selectedStop == stop {
-                        selectedStop = nil
-                    }
-                }
+                .onTapGesture(perform: onSelect)
+                .zIndex(isSelected ? zIndex + 100 : zIndex)
         }
     }
 
@@ -365,17 +431,20 @@ private struct CustomGradientPickerHandle: View {
     private var borderView: some View {
         Capsule()
             .inset(by: -1)
-            .stroke()
-            .foregroundStyle(.secondary.opacity(0.75))
-            .blendMode(.softLight)
+            .stroke(.black.opacity(0.35), lineWidth: 0.75)
     }
 
     @ViewBuilder
-    private func selectionIndicator(isSelected: Bool) -> some View {
+    private var selectionIndicator: some View {
         if isSelected {
-            Capsule()
-                .inset(by: -1.5)
-                .stroke(.primary, lineWidth: 1.5)
+            ZStack {
+                Capsule()
+                    .inset(by: -1.5)
+                    .stroke(.white, lineWidth: 2)
+                Capsule()
+                    .inset(by: -2.5)
+                    .stroke(Color.accentColor, lineWidth: 1.5)
+            }
         }
     }
 
@@ -383,11 +452,11 @@ private struct CustomGradientPickerHandle: View {
         guard var stop else {
             return
         }
-        let newLocation = (location - (width / 2)) / (geometry.size.width - width)
-        if let index = zOrderedStops.firstIndex(of: stop) {
-            zOrderedStops.remove(at: index)
+        let usableWidth = geometry.size.width - width
+        guard usableWidth > 0 else {
+            return
         }
-        let isSelected = selectedStop == stop
+        let newLocation = (location - (width / 2)) / usableWidth
         if
             shouldSnap,
             (0.48...0.52).contains(newLocation)
@@ -397,70 +466,6 @@ private struct CustomGradientPickerHandle: View {
             stop.location = min(1, max(0, newLocation))
         }
         self.stop = stop
-        if isSelected {
-            selectedStop = stop
-        }
-        zOrderedStops.append(stop)
-    }
-
-    private func activate() {
-        guard canActivate else {
-            return
-        }
-
-        deactivate(closePanel: false)
-
-        NSColorPanel.shared.showsAlpha = supportsOpacity
-        NSColorPanel.shared.mode = mode
-        if let color = stop.flatMap({ NSColor(cgColor: $0.color) }) {
-            NSColorPanel.shared.color = color
-        }
-        NSColorPanel.shared.orderFrontRegardless()
-
-        if let index = stop.flatMap(zOrderedStops.firstIndex) {
-            zOrderedStops.append(zOrderedStops.remove(at: index))
-        }
-
-        var c = Set<AnyCancellable>()
-
-        NSColorPanel.shared.publisher(for: \.color)
-            .receive(on: DispatchQueue.main)
-            .dropFirst()
-            .sink { color in
-                canActivate = false
-                defer {
-                    canActivate = true
-                }
-                if stop?.color != color.cgColor {
-                    stop?.color = color.cgColor
-                    selectedStop = stop
-                }
-            }
-            .store(in: &c)
-
-        NSColorPanel.shared.publisher(for: \.isVisible)
-            .sink { isVisible in
-                if isVisible {
-                    if NSColorPanel.shared.frame.origin == .zero {
-                        NSColorPanel.shared.center()
-                    }
-                } else {
-                    selectedStop = nil
-                }
-            }
-            .store(in: &c)
-
-        cancellables = c
-    }
-
-    private func deactivate(closePanel: Bool) {
-        for cancellable in cancellables {
-            cancellable.cancel()
-        }
-        cancellables.removeAll()
-        if closePanel && NSColorPanel.sharedColorPanelExists {
-            NSColorPanel.shared.close()
-        }
     }
 }
 

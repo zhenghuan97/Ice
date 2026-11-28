@@ -287,9 +287,13 @@ final class MenuBarOverlayPanel: NSPanel {
                     guard let self else {
                         return
                     }
-                    if shapeKind == .split {
-                        insertUpdateFlag(.applicationMenuFrame)
-                    } else {
+                    switch shapeKind {
+                    case .split:
+                        insertUpdateFlags([.applicationMenuFrame, .desktopWallpaper])
+                    case .full:
+                        updateTaskContext.cancelTask(for: .applicationMenuFrame)
+                        insertUpdateFlag(.desktopWallpaper)
+                    case .none:
                         updateTaskContext.cancelTask(for: .applicationMenuFrame)
                     }
                 }

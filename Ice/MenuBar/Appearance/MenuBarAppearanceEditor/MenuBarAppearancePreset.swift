@@ -29,10 +29,18 @@ enum MenuBarAppearancePreset: CaseIterable {
         }
     }
 
+    private static let cachedPreviewConfigurations: [Self: MenuBarAppearanceConfigurationV2] = {
+        var cache = [Self: MenuBarAppearanceConfigurationV2]()
+        for preset in allCases {
+            var configuration = MenuBarAppearanceConfigurationV2.defaultConfiguration
+            preset.apply(to: &configuration, partialKey: \.staticConfiguration)
+            cache[preset] = configuration
+        }
+        return cache
+    }()
+
     var previewConfiguration: MenuBarAppearanceConfigurationV2 {
-        var configuration = MenuBarAppearanceConfigurationV2.defaultConfiguration
-        apply(to: &configuration, partialKey: \.staticConfiguration)
-        return configuration
+        Self.cachedPreviewConfigurations[self] ?? .defaultConfiguration
     }
 
     func matches(

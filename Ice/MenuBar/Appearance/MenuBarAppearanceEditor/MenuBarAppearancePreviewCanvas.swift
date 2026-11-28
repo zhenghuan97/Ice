@@ -76,7 +76,7 @@ struct MenuBarAppearancePreviewCanvas: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            Canvas { context, size in
+            Canvas(rendersAsynchronously: true) { context, size in
                 for layer in 0..<3 {
                     let w = size.width
                     let h = size.height
@@ -163,16 +163,22 @@ struct MenuBarAppearancePreviewCanvas: View {
                 }
             }
             HStack {
-                leadingItems.onFrameChange { frame in
-                    if leadingWidth != frame.width {
-                        leadingWidth = frame.width
+                if configuration.shapeKind == .split {
+                    leadingItems.onFrameChange { frame in
+                        if abs(leadingWidth - frame.width) > 0.5 {
+                            leadingWidth = frame.width
+                        }
                     }
-                }
-                Spacer()
-                trailingItems.onFrameChange { frame in
-                    if trailingWidth != frame.width {
-                        trailingWidth = frame.width
+                    Spacer()
+                    trailingItems.onFrameChange { frame in
+                        if abs(trailingWidth - frame.width) > 0.5 {
+                            trailingWidth = frame.width
+                        }
                     }
+                } else {
+                    leadingItems
+                    Spacer()
+                    trailingItems
                 }
             }
             .font(.caption)

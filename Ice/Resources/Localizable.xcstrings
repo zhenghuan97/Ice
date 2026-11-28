@@ -736,7 +736,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭提示"
+            "value" : "知道了"
           }
         }
       }
@@ -1361,6 +1361,16 @@
         }
       }
     },
+    "Include at least one modifier key (⌘, ⌥, ⌃, or ⇧)." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请至少搭配 ⌘、⌥、⌃ 或 ⇧ 组合使用。"
+          }
+        }
+      }
+    },
     "Input Menu" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1791,6 +1801,26 @@
         }
       }
     },
+    "No matching menu bar items" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到匹配的菜单栏图标"
+          }
+        }
+      }
+    },
+    "No menu bar items found" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到菜单栏图标"
+          }
+        }
+      }
+    },
     "None" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1991,6 +2021,16 @@
         }
       }
     },
+    "Press shortcut… (Esc to cancel)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下快捷键…（Esc 取消）"
+          }
+        }
+      }
+    },
     "Preview on System Menu Bar" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2107,6 +2147,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "替换现有快捷键？"
+          }
+        }
+      }
+    },
+    "Replace for New Action" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换为新功能"
+          }
+        }
+      }
+    },
+    "Replacing it will clear the existing shortcut." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换为新功能后，将自动清除原功能的快捷键。"
           }
         }
       }
@@ -2347,6 +2407,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shift"
+          }
+        }
+      }
+    },
+    "Shift alone cannot be used; combine it with ⌘, ⌥, or ⌃." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅使用 ⇧ 无法作为快捷键，请再搭配 ⌘、⌥ 或 ⌃。"
+          }
+        }
+      }
+    },
+    "Shortcut “%@” is already assigned to “%@”." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快捷键“%@”已分配给“%@”。"
+          }
+        }
+      }
+    },
+    "Shortcut “%@” is reserved by macOS. Please choose another combination." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快捷键“%@”已被 macOS 系统占用，请换一个组合。"
           }
         }
       }
@@ -2951,6 +3041,16 @@
         }
       }
     },
+    "Try a different keyword or clear your search." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "试试换个关键词，或清除搜索条件。"
+          }
+        }
+      }
+    },
     "Two separate capsules" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3197,6 +3297,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "右键点按"
+          }
+        }
+      }
+    },
+    "↑↓ Select · ↩ Click · ⌥↩ Right-click · Esc Close" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "↑↓ 选择 · ↩ 点按 · ⌥↩ 右键 · Esc 关闭"
           }
         }
       }

@@ -6,78 +6,269 @@
 import Combine
 import SwiftUI
 
-struct CustomColorPicker: NSViewRepresentable {
-    final class Coordinator {
-        @Binding var selection: CGColor
+/// Coordinates exclusive ownership of the shared `NSColorPanel` across color wells
+/// and gradient stops without instantiating the panel until a control is clicked.
+@MainActor
+final class SharedColorPanelCoordinator {
+    static let shared = SharedColorPanelCoordinator()
 
+    private var activeOwnerID: UUID?
+    private var activeOnColorChange: ((NSColor) -> Void)?
+    private var activeOnDeactivate: (() -> Void)?
+    private weak var activeHostWindow: NSWindow?
+    private var panelCancellables = Set<AnyCancellable>()
+    private var isObservingPanel = false
+    private var isApplyingExternalColor = false
+
+    private init() { }
+
+    func isOwner(_ ownerID: UUID) -> Bool {
+        activeOwnerID == ownerID
+    }
+
+    func claim(
+        ownerID: UUID,
+        color: NSColor,
+        supportsOpacity: Bool,
+        mode: NSColorPanel.Mode,
+        hostWindow: NSWindow?,
+        onColorChange: @escaping (NSColor) -> Void,
+        onDeactivate: @escaping () -> Void
+    ) {
+        if activeOwnerID != ownerID {
+            let previousDeactivate = activeOnDeactivate
+            activeOwnerID = nil
+            activeOnColorChange = nil
+            activeOnDeactivate = nil
+            activeHostWindow = nil
+            previousDeactivate?()
+        }
+
+        let panel = NSColorPanel.shared
+        let wasVisible = panel.isVisible
+        observePanelIfNeeded(panel)
+
+        activeOwnerID = ownerID
+        activeOnColorChange = onColorChange
+        activeOnDeactivate = onDeactivate
+        activeHostWindow = hostWindow
+
+        isApplyingExternalColor = true
+        panel.showsAlpha = supportsOpacity
+        if !wasVisible {
+            panel.mode = mode
+        }
+        panel.color = color
+        isApplyingExternalColor = false
+
+        if let hostWindow {
+            panel.level = hostWindow.level + 1
+        }
+        if panel.frame.origin == .zero {
+            panel.center()
+        }
+        panel.orderFrontRegardless()
+    }
+
+    func updateColor(_ color: NSColor, for ownerID: UUID) {
+        guard
+            activeOwnerID == ownerID,
+            NSColorPanel.sharedColorPanelExists
+        else {
+            return
+        }
+        let panel = NSColorPanel.shared
+        guard !colorsApproximatelyEqual(panel.color, color) else {
+            return
+        }
+        isApplyingExternalColor = true
+        panel.color = color
+        isApplyingExternalColor = false
+    }
+
+    func release(ownerID: UUID, closePanel: Bool) {
+        guard activeOwnerID == ownerID else {
+            return
+        }
+        let deactivate = activeOnDeactivate
+        activeOwnerID = nil
+        activeOnColorChange = nil
+        activeOnDeactivate = nil
+        activeHostWindow = nil
+        deactivate?()
+
+        if closePanel && NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible {
+            NSColorPanel.shared.close()
+        }
+    }
+
+    func closePanel() {
+        let deactivate = activeOnDeactivate
+        activeOwnerID = nil
+        activeOnColorChange = nil
+        activeOnDeactivate = nil
+        activeHostWindow = nil
+        deactivate?()
+
+        if NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible {
+            NSColorPanel.shared.close()
+        }
+    }
+
+    private func observePanelIfNeeded(_ panel: NSColorPanel) {
+        guard !isObservingPanel else {
+            return
+        }
+        isObservingPanel = true
+
+        var c = Set<AnyCancellable>()
+
+        NotificationCenter.default
+            .publisher(for: NSColorPanel.colorDidChangeNotification, object: panel)
+            .sink { [weak self, weak panel] _ in
+                guard
+                    let self,
+                    let panel,
+                    !isApplyingExternalColor,
+                    activeOwnerID != nil
+                else {
+                    return
+                }
+                activeOnColorChange?(panel.color)
+            }
+            .store(in: &c)
+
+        NotificationCenter.default
+            .publisher(for: NSWindow.willCloseNotification, object: panel)
+            .sink { [weak self] _ in
+                self?.handlePanelClosed()
+            }
+            .store(in: &c)
+
+        panel.publisher(for: \.isVisible)
+            .removeDuplicates()
+            .sink { [weak self] isVisible in
+                if !isVisible {
+                    self?.handlePanelClosed()
+                }
+            }
+            .store(in: &c)
+
+        panel.publisher(for: \.level)
+            .sink { [weak self, weak panel] level in
+                guard
+                    let self,
+                    let panel,
+                    activeOwnerID != nil,
+                    let hostWindow = activeHostWindow,
+                    level != hostWindow.level + 1
+                else {
+                    return
+                }
+                panel.level = hostWindow.level + 1
+            }
+            .store(in: &c)
+
+        panelCancellables = c
+    }
+
+    private func handlePanelClosed() {
+        guard activeOwnerID != nil else {
+            return
+        }
+        let deactivate = activeOnDeactivate
+        activeOwnerID = nil
+        activeOnColorChange = nil
+        activeOnDeactivate = nil
+        activeHostWindow = nil
+        deactivate?()
+    }
+
+    private func colorsApproximatelyEqual(_ lhs: NSColor, _ rhs: NSColor) -> Bool {
+        guard
+            let a = lhs.usingColorSpace(.sRGB),
+            let b = rhs.usingColorSpace(.sRGB)
+        else {
+            return lhs == rhs
+        }
+        return abs(a.redComponent - b.redComponent) <= 0.001 &&
+            abs(a.greenComponent - b.greenComponent) <= 0.001 &&
+            abs(a.blueComponent - b.blueComponent) <= 0.001 &&
+            abs(a.alphaComponent - b.alphaComponent) <= 0.001
+    }
+}
+
+struct CustomColorPicker: NSViewRepresentable {
+    @MainActor
+    final class Coordinator {
+        var selection: Binding<CGColor>
         let supportsOpacity: Bool
         let mode: NSColorPanel.Mode
-
-        private var cancellables = Set<AnyCancellable>()
+        let ownerID = UUID()
+        weak var colorWell: FirstMouseColorWell?
 
         init(
             selection: Binding<CGColor>,
             supportsOpacity: Bool,
             mode: NSColorPanel.Mode
         ) {
-            self._selection = selection
+            self.selection = selection
             self.supportsOpacity = supportsOpacity
             self.mode = mode
         }
 
-        func configure(with nsView: NSColorWell) {
-            var c = Set<AnyCancellable>()
+        func handleClick() {
+            guard let colorWell else {
+                return
+            }
+            let coordinator = SharedColorPanelCoordinator.shared
+            if coordinator.isOwner(ownerID) && NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible {
+                coordinator.release(ownerID: ownerID, closePanel: true)
+                return
+            }
 
-            nsView
-                .publisher(for: \.color)
-                .removeDuplicates()
-                .sink { [weak self] color in
-                    DispatchQueue.main.async {
-                        if self?.selection != color.cgColor {
-                            self?.selection = color.cgColor
-                        }
-                    }
-                }
-                .store(in: &c)
-
-            NSColorPanel.shared
-                .publisher(for: \.isVisible)
-                .sink { [weak self, weak nsView] isVisible in
-                    guard
-                        let self,
-                        let nsView,
-                        isVisible,
-                        nsView.isActive
-                    else {
+            let initialColor = NSColor(cgColor: selection.wrappedValue) ?? colorWell.color
+            colorWell.isPanelOwner = true
+            coordinator.claim(
+                ownerID: ownerID,
+                color: initialColor,
+                supportsOpacity: supportsOpacity,
+                mode: mode,
+                hostWindow: colorWell.window,
+                onColorChange: { [weak self] newColor in
+                    guard let self else {
                         return
                     }
-                    NSColorPanel.shared.showsAlpha = supportsOpacity
-                    NSColorPanel.shared.mode = mode
-                    if let window = nsView.window {
-                        NSColorPanel.shared.level = window.level + 1
+                    let resolvedColor = supportsOpacity ? newColor : newColor.withAlphaComponent(1)
+                    let cgColor = resolvedColor.cgColor
+                    if self.colorWell?.color != resolvedColor {
+                        self.colorWell?.color = resolvedColor
                     }
-                    if NSColorPanel.shared.frame.origin == .zero {
-                        NSColorPanel.shared.center()
+                    if self.selection.wrappedValue != cgColor {
+                        self.selection.wrappedValue = cgColor
                     }
+                },
+                onDeactivate: { [weak self] in
+                    self?.colorWell?.isPanelOwner = false
                 }
-                .store(in: &c)
+            )
+        }
 
-            NSColorPanel.shared
-                .publisher(for: \.level)
-                .sink { [weak nsView] level in
-                    guard
-                        let nsView,
-                        nsView.isActive,
-                        let window = nsView.window,
-                        level != window.level + 1
-                    else {
-                        return
-                    }
-                    NSColorPanel.shared.level = window.level + 1
-                }
-                .store(in: &c)
+        func syncSelection(_ cgColor: CGColor) {
+            guard let color = NSColor(cgColor: cgColor) else {
+                return
+            }
+            if let colorWell, colorWell.color != color {
+                colorWell.color = color
+            }
+            if SharedColorPanelCoordinator.shared.isOwner(ownerID) {
+                SharedColorPanelCoordinator.shared.updateColor(color, for: ownerID)
+            }
+        }
 
-            cancellables = c
+        func dismantle() {
+            colorWell?.isPanelOwner = false
+            SharedColorPanelCoordinator.shared.release(ownerID: ownerID, closePanel: true)
         }
     }
 
@@ -86,25 +277,34 @@ struct CustomColorPicker: NSViewRepresentable {
     let supportsOpacity: Bool
     let mode: NSColorPanel.Mode
 
-    func makeNSView(context: Context) -> NSColorWell {
+    func makeNSView(context: Context) -> FirstMouseColorWell {
         let nsView = FirstMouseColorWell()
-        context.coordinator.configure(with: nsView)
+        nsView.supportsAlpha = supportsOpacity
+        if let color = NSColor(cgColor: selection) {
+            nsView.color = color
+        }
+        context.coordinator.colorWell = nsView
+        nsView.onClick = { [weak coordinator = context.coordinator] in
+            coordinator?.handleClick()
+        }
         return nsView
     }
 
-    func updateNSView(_ nsView: NSColorWell, context: Context) {
-        if let color = NSColor(cgColor: selection), nsView.color != color {
-            nsView.color = color
-        }
+    func updateNSView(_ nsView: FirstMouseColorWell, context: Context) {
+        context.coordinator.selection = $selection
+        context.coordinator.colorWell = nsView
         if nsView.supportsAlpha != supportsOpacity {
             nsView.supportsAlpha = supportsOpacity
         }
+        context.coordinator.syncSelection(selection)
     }
 
-    static func dismantleNSView(_ nsView: NSColorWell, coordinator: Coordinator) {
+    static func dismantleNSView(_ nsView: FirstMouseColorWell, coordinator: Coordinator) {
+        nsView.onClick = nil
         if nsView.isActive {
             nsView.deactivate()
         }
+        coordinator.dismantle()
     }
 
     func makeCoordinator() -> Coordinator {
@@ -117,7 +317,7 @@ struct CustomColorPicker: NSViewRepresentable {
 
     func sizeThatFits(
         _ proposal: ProposedViewSize,
-        nsView: NSColorWell,
+        nsView: FirstMouseColorWell,
         context: Context
     ) -> CGSize? {
         switch nsView.controlSize {
@@ -139,8 +339,42 @@ struct CustomColorPicker: NSViewRepresentable {
     }
 }
 
-private final class FirstMouseColorWell: NSColorWell {
+final class FirstMouseColorWell: NSColorWell {
+    var onClick: (() -> Void)?
+
+    var isPanelOwner = false {
+        didSet {
+            if oldValue != isPanelOwner {
+                needsDisplay = true
+            }
+        }
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onClick?()
+    }
+
+    override func performClick(_ sender: Any?) {
+        onClick?()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if isPanelOwner {
+            let insetRect = bounds.insetBy(dx: 1, dy: 1)
+            let ring = NSBezierPath(roundedRect: insetRect, xRadius: 5, yRadius: 5)
+            ring.lineWidth = 2
+            NSColor.controlAccentColor.setStroke()
+            ring.stroke()
+        }
     }
 }
