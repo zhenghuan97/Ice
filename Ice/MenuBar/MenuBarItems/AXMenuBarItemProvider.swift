@@ -41,9 +41,28 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         let notch: CGRect?
     }
 
+    struct OverflowButton {
+        let frame: CGRect
+        let isExpanded: Bool?
+    }
+
+    private static let overflowLabels: (show: Set<String>, hide: Set<String>) = {
+        let url = URL(fileURLWithPath: "/System/Library/CoreServices/MenuBarAgent.app/Contents/Resources/MenuBarCore.loctable")
+        guard
+            let data = try? Data(contentsOf: url),
+            let table = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: [String: Any]]
+        else {
+            return ([], [])
+        }
+        return (
+            Set(table.values.compactMap { $0["menuBar.showOverflowItemsAccessibilityLabel"] as? String }),
+            Set(table.values.compactMap { $0["menuBar.hideOverflowItemsAccessibilityLabel"] as? String })
+        )
+    }()
+
     private struct Scan {
         var items = [AXMenuBarItemSnapshot]()
-        var overflowButtons = [CGRect]()
+        var overflowButtons = [OverflowButton]()
         var hasMenuBar = false
     }
 
@@ -63,20 +82,36 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         let occurrence: Int
     }
 
-    private let latest = OSAllocatedUnfairLock(initialState: (items: [MenuBarItem](), overflowButtons: [CGRect]()))
+    private let latest = OSAllocatedUnfairLock(initialState: (items: [MenuBarItem](), overflowButtons: [OverflowButton]()))
 
     var items: [MenuBarItem] {
         latest.withLock { $0.items }
     }
 
     var overflowButtonFrames: [CGRect] {
-        latest.withLock { $0.overflowButtons }
+        latest.withLock { $0.overflowButtons.map(\.frame) }
+    }
+
+    func overflowButton(on displayID: CGDirectDisplayID) -> OverflowButton? {
+        let bounds = CGDisplayBounds(displayID)
+        return latest.withLock { snapshot in
+            snapshot.overflowButtons.first { $0.isExpanded != nil && bounds.contains($0.frame) }
+        }
+    }
+
+    func expandedOverflowFrame(on displayID: CGDirectDisplayID) -> CGRect? {
+        guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Self.menuBarAgent).first else {
+            return nil
+        }
+        let application = Application(pid: agent.processIdentifier, bundleIdentifier: Self.menuBarAgent, launchDate: agent.launchDate)
+        let bounds = CGDisplayBounds(displayID)
+        return Self.scan(application).overflowButtons.first { $0.isExpanded == true && bounds.contains($0.frame) }?.frame
     }
 
     /// These frames identify items whose pixels are not shared with overflow controls or their neighbors.
     func imageCaptureFrames() -> [CGWindowID: CGRect] {
         let snapshot = latest.withLock { $0 }
-        let buttons = snapshot.overflowButtons.map { $0.insetBy(dx: -2, dy: -2) }
+        let buttons = snapshot.overflowButtons.map { $0.frame.insetBy(dx: -2, dy: -2) }
         let visible = snapshot.items.filter { !$0.isOverflowed && !$0.frame.isEmpty }
         var frames = [CGWindowID: CGRect]()
         for item in visible {
@@ -174,7 +209,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         controls: [AXMenuBarItemSnapshot],
         displays: [Display],
         force: Bool
-    ) -> (items: [MenuBarItem], overflowButtons: [CGRect]) {
+    ) -> (items: [MenuBarItem], overflowButtons: [OverflowButton]) {
         let current = Set(candidates)
         let discover = force || current != applications || Date.now.timeIntervalSince(lastDiscovery) >= 60
         let targets = discover ? candidates : candidates.filter(menuBarHosts.contains)
@@ -193,7 +228,7 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         }
         let scans = results.withLock { $0 }
         var snapshots = [AXMenuBarItemSnapshot]()
-        var overflowButtons = [CGRect]()
+        var overflowButtons = [OverflowButton]()
         for (index, app) in targets.enumerated() {
             guard let result = scans[index] else {
                 continue
@@ -233,8 +268,9 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
             let frame = snapshots[index].frame
             let center = CGPoint(x: frame.midX, y: frame.midY)
             let display = displays.first { $0.bounds.contains(center) }
-            let overflow = overflowButtons.contains { button in
-                display?.bounds.intersects(button) == true &&
+            let overflow = overflowButtons.contains { overflowButton in
+                let button = overflowButton.frame
+                return display?.bounds.intersects(button) == true &&
                     frame.minY < button.maxY && frame.maxY > button.minY && frame.midX < button.midX
             }
             let isObscured = overflow || display?.notch.map { center.x < $0.minX } == true ||
@@ -263,8 +299,9 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
             let covered = spacers.contains { spacer in
                 frame.minY < spacer.maxY && frame.maxY > spacer.minY && frame.midX < spacer.maxX
             }
-            let nativeOverflow = overflowButtons.contains { button in
-                frame.minY < button.maxY && frame.maxY > button.minY && frame.midX < button.maxX
+            let nativeOverflow = overflowButtons.contains { overflowButton in
+                let button = overflowButton.frame
+                return frame.minY < button.maxY && frame.maxY > button.minY && frame.midX < button.maxX
             }
             guard snapshot.pid != controlPID, covered || nativeOverflow else {
                 continue
@@ -332,7 +369,16 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
                 )
             case kAXButtonRole where application.bundleIdentifier == menuBarAgent:
                 if let frame = frame(of: element), !frame.isEmpty {
-                    result.overflowButtons.append(frame)
+                    let label = attribute(element, kAXDescriptionAttribute) as? String ?? ""
+                    let isExpanded: Bool?
+                    if overflowLabels.hide.contains(label) {
+                        isExpanded = true
+                    } else if overflowLabels.show.contains(label) {
+                        isExpanded = false
+                    } else {
+                        isExpanded = nil
+                    }
+                    result.overflowButtons.append(OverflowButton(frame: frame, isExpanded: isExpanded))
                 }
             case kAXGroupRole, kAXMenuBarRole:
                 guard depth < 8, let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] else {

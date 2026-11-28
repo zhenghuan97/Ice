@@ -1406,18 +1406,12 @@ extension MenuBarItemManager {
         let sections = appState.menuBarManager.sections.map { section in
             (section, section.controlItem.state, section.controlItem.isVisible, section.pauseRehideChecksForAXInteraction())
         }
+        let displayIDs = NSScreen.screens.map(\.displayID)
+        let initiallyExpanded = Set(displayIDs.filter { AXMenuBarItemProvider.shared.expandedOverflowFrame(on: $0) != nil })
+        let displaysToRestore = displayIDs.filter { !initiallyExpanded.contains($0) }
         defer {
-            for (section, state, isVisible, wasMonitoring) in sections {
-                let control = section.controlItem
-                if control.state != state {
-                    control.state = state
-                }
-                if control.isVisible != isVisible {
-                    control.isVisible = isVisible
-                }
-                if wasMonitoring {
-                    section.resumeRehideChecksForAXInteraction()
-                }
+            for (section, _, _, wasMonitoring) in sections where wasMonitoring {
+                section.resumeRehideChecksForAXInteraction()
             }
             appState.eventManager.startAll()
             isPerformingAXInteraction = false
@@ -1426,7 +1420,34 @@ extension MenuBarItemManager {
                 await self?.cacheAXItems(force: false)
             }
         }
-        try await operation(appState)
+
+        let result: Result<Void, any Error>
+        do {
+            try await operation(appState)
+            result = .success(())
+        } catch {
+            result = .failure(error)
+        }
+        for (section, state, isVisible, _) in sections {
+            let control = section.controlItem
+            if control.state != state {
+                control.state = state
+            }
+            if control.isVisible != isVisible {
+                control.isVisible = isVisible
+            }
+        }
+        // The spacer can reflow the native overflow button after the drop.
+        try? await Task.sleep(for: .milliseconds(180))
+        for displayID in displaysToRestore {
+            closeAXOverflow(on: displayID)
+        }
+        try? await Task.sleep(for: .milliseconds(140))
+        for displayID in displaysToRestore {
+            closeAXOverflow(on: displayID)
+        }
+        await cacheAXItems(force: false)
+        try result.get()
     }
 
     private func expandAXSections(in appState: AppState, includeAlwaysHidden: Bool) {
@@ -1450,7 +1471,7 @@ extension MenuBarItemManager {
         return NSScreen.screens.first { CGDisplayBounds($0.displayID).contains(center) }
     }
 
-    private func visibleAXItems(_ requested: [MenuBarItem], in appState: AppState, allowsNativeOverflow: Bool = true) async throws -> [MenuBarItem] {
+    private func visibleAXItems(_ requested: [MenuBarItem], in appState: AppState, overflowDisplay: inout CGDirectDisplayID?) async throws -> [MenuBarItem] {
         guard let item = requested.first else {
             return []
         }
@@ -1469,14 +1490,19 @@ extension MenuBarItemManager {
         }
 
         var previousFrames = [CGRect]()
-        var openedOverflow = false
         for attempt in 0..<8 {
             await cacheAXItems(force: attempt == 4)
-            let visible = requested.compactMap { original -> MenuBarItem? in
-                guard let current = currentAXItem(matching: original), !current.isOverflowed, axDisplay(for: current) != nil else {
-                    return nil
+            var visible = [MenuBarItem]()
+            for original in requested {
+                guard
+                    let current = currentAXItem(matching: original),
+                    !current.isOverflowed,
+                    axDisplay(for: current) != nil,
+                    await AXMenuBarItemProvider.shared.canHit(current)
+                else {
+                    continue
                 }
-                return current
+                visible.append(current)
             }
             let frames = visible.map(\.frame)
             if visible.count == requested.count && (!needsExpansion || zip(frames, previousFrames).filter({
@@ -1485,27 +1511,54 @@ extension MenuBarItemManager {
                 return visible
             }
             previousFrames = frames
-            if allowsNativeOverflow, attempt >= 2, !openedOverflow, visible.count != requested.count {
+            if attempt >= 2, overflowDisplay == nil, visible.count != requested.count {
                 let display = currentAXItem(matching: item).flatMap(axDisplay(for:)) ?? NSScreen.main
-                if let display, let button = AXMenuBarItemProvider.shared.overflowButtonFrames.first(where: {
-                    CGDisplayBounds(display.displayID).contains($0)
-                }) {
-                    try await postAXClick(at: CGPoint(x: button.midX, y: button.midY), button: .left, item: item)
-                    openedOverflow = true
+                if let display, let button = AXMenuBarItemProvider.shared.overflowButton(on: display.displayID), button.isExpanded == false {
+                    overflowDisplay = display.displayID
+                    try await postAXClick(at: CGPoint(x: button.frame.midX, y: button.frame.midY), button: .left, item: item)
                     previousFrames = []
-                    try await Task.sleep(for: .milliseconds(180))
+                    try await Task.sleep(for: .milliseconds(220))
                 }
             }
             try await Task.sleep(for: .milliseconds(100))
         }
         Logger.itemManager.warning("AX targets did not settle for \(item.logString)")
-        throw EventError(code: allowsNativeOverflow ? .invalidItem : .itemObscured, item: item)
+        throw EventError(code: .itemObscured, item: item)
+    }
+
+    private func closeAXOverflow(on displayID: CGDirectDisplayID) {
+        guard
+            let frame = AXMenuBarItemProvider.shared.expandedOverflowFrame(on: displayID),
+            let source = CGEventSource(stateID: .hidSystemState)
+        else {
+            return
+        }
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        guard
+            let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
+            let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left)
+        else {
+            return
+        }
+        let cursor = MouseCursor.locationCoreGraphics
+        MouseCursor.warp(to: point)
+        defer {
+            if let cursor {
+                MouseCursor.warp(to: cursor)
+            }
+        }
+        for event in [down, up] {
+            event.flags = []
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+            postAXMouseEvent(event)
+        }
     }
 
     private func clickAXItem(_ item: MenuBarItem, with button: CGMouseButton) async throws {
         try await withAXInteraction(for: item) { appState in
             let originalStates = appState.menuBarManager.sections.map { $0.controlItem.state }
-            guard let current = try await visibleAXItems([item], in: appState).first else {
+            var overflowDisplay: CGDirectDisplayID?
+            guard let current = try await visibleAXItems([item], in: appState, overflowDisplay: &overflowDisplay).first else {
                 throw EventError(code: .invalidItem, item: item)
             }
 
@@ -1531,7 +1584,7 @@ extension MenuBarItemManager {
 
             applyAXItems(AXMenuBarItemProvider.shared.items)
             await appState.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases, on: axDisplay(for: current))
-            if originalStates != appState.menuBarManager.sections.map({ $0.controlItem.state }) {
+            if overflowDisplay != nil || originalStates != appState.menuBarManager.sections.map({ $0.controlItem.state }) {
                 try await waitForAXInterface(for: current, excluding: baseline)
             }
         }
@@ -1617,7 +1670,8 @@ extension MenuBarItemManager {
             itemMoveCount += 1
             lastItemMoveStartDate = .now
             defer { itemMoveCount -= 1 }
-            let items = try await visibleAXItems([item, target], in: appState, allowsNativeOverflow: false)
+            var overflowDisplay: CGDirectDisplayID?
+            let items = try await visibleAXItems([item, target], in: appState, overflowDisplay: &overflowDisplay)
             guard
                 let source = items.first,
                 let anchor = items.last,
@@ -1644,9 +1698,6 @@ extension MenuBarItemManager {
                 var minX = sameDisplay.minX
                 var maxX = sameDisplay.maxX
                 if let notch = display.frameOfNotch {
-                    guard (source.frame.midX < notch.minX) == (anchor.frame.midX < notch.minX) else {
-                        throw EventError(code: .notchSeparatesItems, item: item)
-                    }
                     if anchor.frame.midX < notch.minX {
                         maxX = notch.minX
                     } else {
@@ -1714,8 +1765,10 @@ extension MenuBarItemManager {
             throw EventError(code: .invalidEventSource, item: item)
         }
 
-        let points = (1...4).map { index in
-            let progress = CGFloat(index) / 4
+        let distance = hypot(end.x - start.x, end.y - start.y)
+        let stepCount = min(24, max(4, Int(ceil(distance / 36))))
+        let points = (1...stepCount).map { index in
+            let progress = CGFloat(index) / CGFloat(stepCount)
             return CGPoint(x: start.x + (end.x - start.x) * progress, y: start.y + (end.y - start.y) * progress)
         }
         let dragged = points.compactMap { point in
