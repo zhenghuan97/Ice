@@ -111,6 +111,10 @@ final class ControlItem {
         statusItem.isVisible
     }
 
+    var acceptsButtonClicks: Bool {
+        !isSectionDivider || (isVisible && state == .showItems)
+    }
+
     /// Creates a control item with the given identifier and app state.
     init(identifier: Identifier, appState: AppState) {
         let autosaveName = identifier.rawValue
@@ -534,12 +538,14 @@ final class ControlItem {
     @objc private func performAction() {
         guard
             let appState,
-            let event = NSApp.currentEvent
+            let event = NSApp.currentEvent,
+            !EventManager.isNativeOverflowEvent(event)
         else {
             return
         }
         switch event.type {
         case .leftMouseDown, .leftMouseUp:
+            guard acceptsButtonClicks else { return }
             if NSEvent.modifierFlags == .control {
                 showMenu(with: appState)
             } else if
@@ -547,10 +553,10 @@ final class ControlItem {
                 appState.settingsManager.advancedSettingsManager.canToggleAlwaysHiddenSection
             {
                 if let alwaysHiddenSection = appState.menuBarManager.section(withName: .alwaysHidden) {
-                    alwaysHiddenSection.toggle()
+                    appState.eventManager.toggleSectionFromClick(alwaysHiddenSection)
                 }
-            } else {
-                section?.toggle()
+            } else if let section {
+                appState.eventManager.toggleSectionFromClick(section)
             }
         case .rightMouseUp:
             showMenu(with: appState)

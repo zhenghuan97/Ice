@@ -22,6 +22,7 @@ final class IceBarPanel: NSPanel {
 
     private var presentationID = UUID()
     private var presentationScreen: NSScreen?
+    private var presentationApplication: NSRunningApplication?
     private var horizontalAnchor: CGFloat?
     private var topInset: CGFloat = 0
     private var presentationLocation: IceBarLocation = .dynamic
@@ -82,20 +83,27 @@ final class IceBarPanel: NSPanel {
                 guard let self else {
                     return
                 }
-                let activatedApp = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                guard activatedApp != .current else {
+                guard
+                    let activatedApp = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                    activatedApp != .current,
+                    activatedApp == NSWorkspace.shared.frontmostApplication
+                else {
                     return
                 }
                 tooltipPanel.hideImmediately()
                 guard
                     isVisible,
+                    activatedApp.activationPolicy == .regular,
+                    activatedApp != presentationApplication,
                     let appState,
-                    !appState.itemManager.isPerformingAXInteraction,
-                    appState.settingsManager.generalSettingsManager.autoRehide
+                    !appState.itemManager.isPerformingAXInteraction
                 else {
                     return
                 }
-                close()
+                let settings = appState.settingsManager.generalSettingsManager
+                if settings.autoRehide, settings.rehideStrategy != .timed {
+                    close()
+                }
             }
             .store(in: &c)
 
@@ -175,6 +183,7 @@ final class IceBarPanel: NSPanel {
         }
         currentSection = section
         presentationScreen = screen
+        presentationApplication = NSWorkspace.shared.frontmostApplication
         let imageCache = appState.imageCache
         let cachedHeight = imageCache.screen?.displayID == screen.displayID ? imageCache.menuBarHeight : nil
         topInset = max(screen.safeAreaInsets.top, cachedHeight ?? screen.getMenuBarHeight() ?? NSStatusBar.system.thickness)
@@ -275,6 +284,7 @@ final class IceBarPanel: NSPanel {
         }
         currentSection = nil
         presentationScreen = nil
+        presentationApplication = nil
         appState?.navigationState.isIceBarPresented = false
         guard isVisible else { return }
         super.close()

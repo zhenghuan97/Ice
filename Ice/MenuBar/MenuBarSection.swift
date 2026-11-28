@@ -246,6 +246,8 @@ final class MenuBarSection {
         rehideMonitor = UniversalEventMonitor(mask: .mouseMoved) { [weak self] event in
             guard
                 let self,
+                !EventManager.isNativeOverflowEvent(event),
+                !appState.menuBarManager.isTogglingNativeOverflow,
                 let screen = NSScreen.main
             else {
                 return event

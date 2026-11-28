@@ -27,13 +27,23 @@ final class EventManager {
         return false
     }
 
+    static func isNativeOverflowEvent(_ event: NSEvent) -> Bool {
+        event.cgEvent?.getIntegerValueField(.eventSourceUserData) == MenuBarManager.nativeOverflowEventMarker
+    }
+
+    func toggleSectionFromClick(_ section: MenuBarSection) {
+        cancelPendingHover()
+        section.toggle()
+        appState?.preventShowOnHover()
+    }
+
     // MARK: Monitors
 
     /// Monitor for mouse down events.
     private(set) lazy var mouseDownMonitor = UniversalEventMonitor(
         mask: [.leftMouseDown, .rightMouseDown]
     ) { [weak self] event in
-        guard let self, !isAXInteractionActive else {
+        guard let self, !isAXInteractionActive, !Self.isNativeOverflowEvent(event) else {
             return event
         }
         if #available(macOS 26.0, *), isMouseInsideNativeOverflowButton {
@@ -45,7 +55,7 @@ final class EventManager {
         }
         switch event.type {
         case .leftMouseDown:
-            handleShowOnClick()
+            handleShowOnClick(with: event)
             handleSmartRehide(with: event)
         case .rightMouseDown:
             handleShowRightClickMenu()
@@ -60,7 +70,7 @@ final class EventManager {
     private(set) lazy var mouseUpMonitor = UniversalEventMonitor(
         mask: .leftMouseUp
     ) { [weak self] event in
-        if self?.isAXInteractionActive == false {
+        if self?.isAXInteractionActive == false, !Self.isNativeOverflowEvent(event) {
             self?.handleLeftMouseUp()
         }
         return event
@@ -80,7 +90,9 @@ final class EventManager {
     private(set) lazy var mouseMovedMonitor = UniversalEventMonitor(
         mask: .mouseMoved
     ) { [weak self] event in
-        self?.handleShowOnHover()
+        if !Self.isNativeOverflowEvent(event) {
+            self?.handleShowOnHover()
+        }
         return event
     }
 
@@ -176,7 +188,7 @@ extension EventManager {
 
     // MARK: Handle Show On Click
 
-    private func handleShowOnClick() {
+    private func handleShowOnClick(with event: NSEvent) {
         guard
             let appState,
             appState.settingsManager.generalSettingsManager.showOnClick,
@@ -185,8 +197,12 @@ extension EventManager {
             return
         }
 
-        if #available(macOS 26.0, *), isAXInteractionActive || isMouseInsideNativeOverflowButton {
-            return
+        if #available(macOS 26.0, *) {
+            // A delivered status-item click belongs to AppKit, even during an AX layout update.
+            guard !appState.menuBarManager.sections.contains(where: {
+                let control = $0.controlItem
+                return control.acceptsButtonClicks && control.window === event.window && event.window != nil
+            }) else { return }
         }
 
         cancelPendingHover()
@@ -197,11 +213,11 @@ extension EventManager {
             appState.settingsManager.advancedSettingsManager.canToggleAlwaysHiddenSection
         {
             if let alwaysHiddenSection = appState.menuBarManager.section(withName: .alwaysHidden) {
-                alwaysHiddenSection.toggle()
+                toggleSectionFromClick(alwaysHiddenSection)
             }
         } else {
             if let hiddenSection = appState.menuBarManager.section(withName: .hidden) {
-                hiddenSection.toggle()
+                toggleSectionFromClick(hiddenSection)
             }
         }
     }
