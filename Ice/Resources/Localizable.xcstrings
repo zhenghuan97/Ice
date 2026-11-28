@@ -36,7 +36,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”暂时没有响应，请重新打开该应用后再试。"
+            "value" : "“%@”没有响应，请重新打开该应用后再试。"
           }
         }
       }
@@ -186,7 +186,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "靠左对齐"
+            "value" : "靠左边缘"
           }
         }
       }
@@ -196,7 +196,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "靠右对齐"
+            "value" : "靠右边缘"
           }
         }
       }
@@ -836,7 +836,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将图标拖到这里，或右键图标移入此分区"
+            "value" : "将菜单栏图标拖到此处，或右键点击图标将其移入此分区。"
           }
         }
       }
@@ -1016,7 +1016,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统固定图标（如控制中心、时钟）无法调整位置。"
+            "value" : "系统固定图标（如控制中心、时钟）无法移动。"
           }
         }
       }

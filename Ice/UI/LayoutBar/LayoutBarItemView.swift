@@ -191,7 +191,7 @@ final class LayoutBarItemView: NSView {
     }
 
     func move(to section: MenuBarSection.Name) {
-        appState?.itemManager.moveFromLayout(item) { [weak appState] in
+        appState?.itemManager.moveFromLayout(item, targetSection: section) { [weak appState] in
             guard appState?.menuBarManager.section(withName: section)?.isEnabled == true else {
                 return nil
             }
@@ -203,8 +203,8 @@ final class LayoutBarItemView: NSView {
         }
     }
 
-    func move(to destination: MenuBarItemManager.MoveDestination) {
-        appState?.itemManager.moveFromLayout(item) { destination }
+    func move(to destination: MenuBarItemManager.MoveDestination, in section: MenuBarSection.Name? = nil) {
+        appState?.itemManager.moveFromLayout(item, targetSection: section) { destination }
     }
 
     override func mouseDragged(with event: NSEvent) {

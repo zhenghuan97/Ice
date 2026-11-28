@@ -108,6 +108,9 @@ struct MenuBarLayoutSettingsPane: View {
                         .transition(.opacity)
                 }
             }
+            .onDisappear {
+                manager.dismissLayoutMoveFeedback()
+            }
         }
 
         private func moveFeedback(_ feedback: MenuBarItemManager.LayoutMoveFeedback) -> some View {

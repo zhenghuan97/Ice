@@ -417,9 +417,10 @@ final class ControlItem {
                 length = 0
             } else if
                 identifier == .alwaysHidden,
+                appState?.menuBarManager.isNativeOverflowExpandedBySection == true ||
                 appState?.menuBarManager.section(withName: .hidden)?.controlItem.state == .hideItems
             {
-                // The rightmost spacer also pushes the always-hidden section into overflow.
+                // The rightmost spacer or native overflow already separates the always-hidden section.
                 length = 0
             } else if let screen = window?.screen ?? NSScreen.main {
                 length = safeExpandedLength(for: screen)
@@ -452,6 +453,9 @@ final class ControlItem {
 
         if let rightEdge, rightEdge > leftEdge, rightEdge <= bounds.maxX {
             return max(0, min(maximum, rightEdge - leftEdge - margin))
+        }
+        if identifier == .alwaysHidden {
+            return 0
         }
         return max(0, min(maximum, bounds.maxX - leftEdge - 200 - margin))
     }

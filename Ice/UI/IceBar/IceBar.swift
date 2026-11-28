@@ -67,6 +67,16 @@ final class IceBarPanel: NSPanel {
         }
         .store(in: &c)
 
+        // Ensure the hover tooltip never lingers when Ice resigns active or another app activates.
+        Publishers.Merge(
+            NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification),
+            NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
+        )
+        .sink { [weak self] _ in
+            self?.tooltipPanel.hideImmediately()
+        }
+        .store(in: &c)
+
         if
             let section = appState?.menuBarManager.section(withName: .hidden),
             let window = section.controlItem.window
@@ -110,6 +120,12 @@ final class IceBarPanel: NSPanel {
         cancellables = c
     }
 
+    static let hoverPadding: CGFloat = 10
+
+    func containsPointer(_ location: CGPoint) -> Bool {
+        isVisible && frame.insetBy(dx: -Self.hoverPadding, dy: -Self.hoverPadding).contains(location)
+    }
+
     private func updateOrigin(for screen: NSScreen) {
         let bounds = screen.frame
         let originY = max(bounds.minY, bounds.maxY - topInset - frame.height - 1)
@@ -117,7 +133,8 @@ final class IceBarPanel: NSPanel {
         let preferredX = switch presentationLocation {
         case .leftAligned: bounds.minX
         case .rightAligned: maximumX
-        case .dynamic, .mousePointer, .iceIcon: horizontalAnchor.map { $0 - frame.width / 2 } ?? maximumX
+        case .dynamic, .mousePointer, .iceIcon:
+            horizontalAnchor.map { $0 - frame.width / 2 } ?? (bounds.midX - frame.width / 2)
         }
         setFrameOrigin(CGPoint(x: preferredX.clamped(to: bounds.minX...maximumX), y: originY))
     }
@@ -143,7 +160,13 @@ final class IceBarPanel: NSPanel {
         let followsPointer = presentationLocation == .mousePointer ||
             (presentationLocation == .dynamic && appState.eventManager.isMouseInsideEmptyMenuBarSpace)
         let iconFrame = appState.menuBarManager.section(withName: .visible)?.controlItem.frame
-        horizontalAnchor = followsPointer ? MouseCursor.locationAppKit?.x : iconFrame?.midX
+        let sameScreenIconMidX = iconFrame.flatMap { frame in
+            screen.frame.contains(CGPoint(x: frame.midX, y: screen.frame.midY)) ? frame.midX : nil
+        }
+        let pointerX = MouseCursor.locationAppKit.flatMap { point in
+            screen.frame.contains(CGPoint(x: point.x, y: screen.frame.midY)) ? point.x : nil
+        }
+        horizontalAnchor = followsPointer ? (pointerX ?? sameScreenIconMidX ?? screen.frame.midX) : (sameScreenIconMidX ?? screen.frame.midX)
         refreshTask?.cancel()
         refreshTask = nil
 
@@ -151,7 +174,7 @@ final class IceBarPanel: NSPanel {
         tooltipPanel.hideImmediately()
         ignoresMouseEvents = false
         let wasVisible = isVisible
-        contentView = IceBarHostingView(
+        let hostingView = IceBarHostingView(
             appState: appState,
             colorManager: colorManager,
             screen: screen,
@@ -162,21 +185,26 @@ final class IceBarPanel: NSPanel {
                 }
                 if isHovering {
                     self.tooltipPanel.show(
+                        itemID: item.windowID,
                         title: item.displayName,
                         anchoredTo: anchorFrame,
                         on: activeScreen
                     )
                 } else {
-                    self.tooltipPanel.scheduleHide()
+                    self.tooltipPanel.scheduleHide(for: item.windowID)
                 }
             },
             onItemMouseDown: { [weak self] in
+                self?.tooltipPanel.hideImmediately()
+            },
+            onScroll: { [weak self] in
                 self?.tooltipPanel.hideImmediately()
             },
             closePanel: { [weak self] in
                 self?.close()
             }
         )
+        contentView = hostingView
         updateOrigin(for: screen)
         if wasVisible {
             alphaValue = 1
@@ -190,6 +218,12 @@ final class IceBarPanel: NSPanel {
                 self.animator().alphaValue = 1
             }
         }
+        DispatchQueue.main.async { [weak self, weak hostingView] in
+            guard let self, self.isVisible, self.presentationID == request else {
+                return
+            }
+            hostingView?.syncPointerHover()
+        }
 
         refreshTask = Task { [weak self, weak appState] in
             guard let self, let appState else { return }
@@ -201,6 +235,11 @@ final class IceBarPanel: NSPanel {
             }
             _ = await colorUpdate
         }
+    }
+
+    override func orderOut(_ sender: Any?) {
+        tooltipPanel.hideImmediately()
+        super.orderOut(sender)
     }
 
     override func close() {
@@ -227,6 +266,7 @@ final class IceBarPanel: NSPanel {
 private final class IceBarTooltipPanel: NSPanel {
     private var pendingTask: Task<Void, Never>?
     private var currentTitle: String?
+    private var activeItemID: CGWindowID?
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -240,7 +280,7 @@ private final class IceBarTooltipPanel: NSPanel {
         )
         self.title = "Ice Bar Tooltip"
         self.isFloatingPanel = true
-        self.hidesOnDeactivate = false
+        self.hidesOnDeactivate = true
         self.ignoresMouseEvents = true
         self.animationBehavior = .none
         self.backgroundColor = .clear
@@ -250,13 +290,14 @@ private final class IceBarTooltipPanel: NSPanel {
         self.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .moveToActiveSpace]
     }
 
-    func show(title: String, anchoredTo anchorFrame: CGRect, on screen: NSScreen) {
+    func show(itemID: CGWindowID, title: String, anchoredTo anchorFrame: CGRect, on screen: NSScreen) {
         pendingTask?.cancel()
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             hideImmediately()
             return
         }
+        activeItemID = itemID
         if isVisible {
             present(title: trimmed, anchoredTo: anchorFrame, on: screen, animated: false)
             return
@@ -267,16 +308,20 @@ private final class IceBarTooltipPanel: NSPanel {
             } catch {
                 return
             }
-            guard let self, !Task.isCancelled else {
+            guard let self, !Task.isCancelled, self.activeItemID == itemID else {
                 return
             }
             self.present(title: trimmed, anchoredTo: anchorFrame, on: screen, animated: true)
         }
     }
 
-    func scheduleHide() {
+    func scheduleHide(for itemID: CGWindowID) {
+        guard activeItemID == itemID else {
+            return
+        }
         pendingTask?.cancel()
         guard isVisible else {
+            activeItemID = nil
             return
         }
         pendingTask = Task { [weak self] in
@@ -285,7 +330,7 @@ private final class IceBarTooltipPanel: NSPanel {
             } catch {
                 return
             }
-            guard let self, !Task.isCancelled else {
+            guard let self, !Task.isCancelled, self.activeItemID == itemID else {
                 return
             }
             self.hideImmediately()
@@ -296,6 +341,7 @@ private final class IceBarTooltipPanel: NSPanel {
         pendingTask?.cancel()
         pendingTask = nil
         currentTitle = nil
+        activeItemID = nil
         guard isVisible else {
             return
         }
@@ -363,6 +409,8 @@ private struct IceBarTooltipView: View {
 // MARK: - IceBarHostingView
 
 private final class IceBarHostingView: NSHostingView<AnyView> {
+    private let onScroll: () -> Void
+
     override var safeAreaInsets: NSEdgeInsets {
         NSEdgeInsets()
     }
@@ -374,8 +422,10 @@ private final class IceBarHostingView: NSHostingView<AnyView> {
         section: MenuBarSection.Name,
         onHoverChange: @escaping (MenuBarItem, CGRect, Bool) -> Void,
         onItemMouseDown: @escaping () -> Void,
+        onScroll: @escaping () -> Void,
         closePanel: @escaping () -> Void
     ) {
+        self.onScroll = onScroll
         super.init(
             rootView: IceBarContentView(
                 screen: screen,
@@ -406,6 +456,23 @@ private final class IceBarHostingView: NSHostingView<AnyView> {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         return true
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        onScroll()
+        super.scrollWheel(with: event)
+    }
+
+    func syncPointerHover() {
+        func visit(_ view: NSView) {
+            if let itemView = view as? IceBarItemClickView.Represented {
+                itemView.syncPointerHover()
+            }
+            for subview in view.subviews {
+                visit(subview)
+            }
+        }
+        visit(self)
     }
 }
 
@@ -661,14 +728,46 @@ private struct IceBarItemClickView: NSViewRepresentable {
             setAccessibilityHelp(item.displayName)
         }
 
+        private var isPointerInside: Bool {
+            guard let window, window.isVisible, !bounds.isEmpty else {
+                return false
+            }
+            let pointerInWindow = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+            let localPoint = convert(pointerInWindow, from: nil)
+            return bounds.contains(localPoint)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            syncPointerHover()
+        }
+
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             if let hoverTrackingArea {
                 removeTrackingArea(hoverTrackingArea)
             }
-            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+            var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeAlways, .inVisibleRect]
+            let inside = isPointerInside
+            if inside {
+                options.insert(.assumeInside)
+            }
+            let area = NSTrackingArea(rect: .zero, options: options, owner: self)
             addTrackingArea(area)
             hoverTrackingArea = area
+            if inside {
+                syncPointerHover()
+            }
+        }
+
+        func syncPointerHover() {
+            guard isPointerInside else {
+                return
+            }
+            if !hovering.wrappedValue {
+                hovering.wrappedValue = true
+            }
+            onHoverChange(item, screenFrame, true)
         }
 
         private var screenFrame: CGRect {

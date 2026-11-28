@@ -119,6 +119,7 @@ final class MenuBarItemManager: ObservableObject {
 
     @Published private(set) var layoutMoveInProgress = false
     @Published private(set) var layoutMoveFeedback: LayoutMoveFeedback?
+    private var activeLayoutMove: (windowID: CGWindowID, targetSection: MenuBarSection.Name)?
 
     func dismissLayoutMoveFeedback() {
         guard !layoutMoveInProgress else { return }
@@ -133,7 +134,11 @@ final class MenuBarItemManager: ObservableObject {
         }
     }
 
-    func moveFromLayout(_ item: MenuBarItem, destination: @escaping () -> MoveDestination?) {
+    func moveFromLayout(
+        _ item: MenuBarItem,
+        targetSection: MenuBarSection.Name? = nil,
+        destination: @escaping () -> MoveDestination?
+    ) {
         guard !layoutMoveInProgress, !isMovingItem else { return }
         guard item.isMovable else {
             showFixedLayoutItemMessage()
@@ -141,9 +146,13 @@ final class MenuBarItemManager: ObservableObject {
         }
 
         layoutMoveInProgress = true
+        activeLayoutMove = targetSection.map { (item.windowID, $0) }
         layoutMoveFeedback = LayoutMoveFeedback(message: String(localized: "Moving \(item.displayName)…"), isError: false)
         Task {
-            defer { layoutMoveInProgress = false }
+            defer {
+                activeLayoutMove = nil
+                layoutMoveInProgress = false
+            }
             do {
                 let unresponsive: Bool
                 if #available(macOS 26.0, *), !item.hasRealWindowID {
@@ -170,7 +179,9 @@ final class MenuBarItemManager: ObservableObject {
                 layoutMoveFeedback = LayoutMoveFeedback(message: String(localized: "Moved \(item.displayName)."), isError: false)
             } catch {
                 Logger.itemManager.error("Layout move failed: \(error)")
+                activeLayoutMove = nil
                 await cacheItemsIfNeeded(force: true)
+                await appState?.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases)
                 let eventError = error as? EventError
                 let message = switch eventError?.code {
                 case .notchSeparatesItems, .itemObscured, .placementRejected:
@@ -578,12 +589,31 @@ extension MenuBarItemManager {
                 if item.frame.midX >= hidden.frame.maxX {
                     section = .visible
                 } else if
-                    alwaysHidden != nil, hidden.frame.width >= 100, item.isOverflowed,
-                    let previousSection = previous.section(for: item), previousSection != .visible
+                    let move = activeLayoutMove,
+                    move.windowID == item.windowID,
+                    move.targetSection != .visible
+                {
+                    section = move.targetSection
+                } else if
+                    activeLayoutMove != nil,
+                    let previousSection = previous.section(for: item),
+                    previousSection != .visible
+                {
+                    // Moving a single item must never reclassify unrelated hidden/always-hidden items.
+                    section = previousSection
+                } else if
+                    let alwaysHidden,
+                    item.isOverflowed || alwaysHidden.isOverflowed || alwaysHidden.frame.width <= 4 || hidden.frame.width >= 30,
+                    let previousSection = previous.section(for: item),
+                    previousSection != .visible
                 {
                     section = previousSection
                 } else if
-                    let alwaysHidden, alwaysHidden.frame.maxX < hidden.frame.maxX,
+                    let alwaysHidden,
+                    !item.isOverflowed,
+                    !alwaysHidden.isOverflowed,
+                    alwaysHidden.frame.width > 4,
+                    alwaysHidden.frame.maxX < hidden.frame.maxX,
                     item.frame.midX < alwaysHidden.frame.maxX
                 {
                     section = .alwaysHidden
@@ -602,7 +632,10 @@ extension MenuBarItemManager {
         // while keeping currently visible items ordered authoritatively by their live X position.
         for section in MenuBarSection.Name.allCases {
             let prior = previous[section]
-            let priorIndex = Dictionary(uniqueKeysWithValues: prior.enumerated().map { ($0.element.windowID, $0.offset) })
+            let priorIndex = Dictionary(
+                prior.enumerated().map { ($0.element.windowID, $0.offset) },
+                uniquingKeysWith: { first, _ in first }
+            )
             let current = cache[section]
 
             var orderedVisible = current.filter { !$0.isOverflowed && $0.axElement != nil }.sorted { lhs, rhs in

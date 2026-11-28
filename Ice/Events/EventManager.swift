@@ -21,7 +21,8 @@ final class EventManager {
 
     private var isAXInteractionActive: Bool {
         if #available(macOS 26.0, *) {
-            return appState?.itemManager.isPerformingAXInteraction == true
+            return appState?.itemManager.isPerformingAXInteraction == true ||
+                appState?.menuBarManager.isTogglingNativeOverflow == true
         }
         return false
     }
@@ -38,7 +39,7 @@ final class EventManager {
         if #available(macOS 26.0, *), isMouseInsideNativeOverflowButton {
             cancelPendingHover()
             if event.type == .leftMouseDown {
-                appState?.menuBarManager.observeNativeOverflow()
+                appState?.menuBarManager.handleNativeOverflowButtonClick()
             }
             return event
         }
@@ -724,11 +725,7 @@ extension EventManager {
         else {
             return false
         }
-        let panel = appState.menuBarManager.iceBarPanel
-        // Pad the frame to be more forgiving if the user accidentally
-        // moves their mouse outside of the Ice Bar.
-        let paddedFrame = panel.frame.insetBy(dx: -10, dy: -10)
-        return paddedFrame.contains(mouseLocation)
+        return appState.menuBarManager.iceBarPanel.containsPointer(mouseLocation)
     }
 
     /// A Boolean value that indicates whether the mouse pointer is within

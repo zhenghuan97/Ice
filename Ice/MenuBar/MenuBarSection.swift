@@ -149,16 +149,18 @@ final class MenuBarSection {
                 section.controlItem.state = .showItems
             }
         }
-        if
-            #available(macOS 26.0, *),
-            name != .alwaysHidden,
-            let alwaysHidden = appState.menuBarManager.section(withName: .alwaysHidden),
-            alwaysHidden.controlItem.state == .hideItems
-        {
-            alwaysHidden.controlItem.updateModernLength(
-                isVisible: alwaysHidden.controlItem.isVisible,
-                state: alwaysHidden.controlItem.state
-            )
+        if #available(macOS 26.0, *) {
+            if
+                name != .alwaysHidden,
+                let alwaysHidden = appState.menuBarManager.section(withName: .alwaysHidden),
+                alwaysHidden.controlItem.state == .hideItems
+            {
+                alwaysHidden.controlItem.updateModernLength(
+                    isVisible: alwaysHidden.controlItem.isVisible,
+                    state: alwaysHidden.controlItem.state
+                )
+            }
+            appState.menuBarManager.expandNativeOverflowForSection(on: screenForIceBar)
         }
         let monitorName: Name = name == .alwaysHidden ? .alwaysHidden : .hidden
         appState.menuBarManager.section(withName: monitorName)?.startRehideChecks()
@@ -190,14 +192,14 @@ final class MenuBarSection {
                 }
                 section.stopRehideChecks()
             }
-            if
-                #available(macOS 26.0, *),
-                let alwaysHidden = appState.menuBarManager.section(withName: .alwaysHidden)
-            {
-                alwaysHidden.controlItem.updateModernLength(
-                    isVisible: alwaysHidden.controlItem.isVisible,
-                    state: alwaysHidden.controlItem.state
-                )
+            if #available(macOS 26.0, *) {
+                if let alwaysHidden = appState.menuBarManager.section(withName: .alwaysHidden) {
+                    alwaysHidden.controlItem.updateModernLength(
+                        isVisible: alwaysHidden.controlItem.isVisible,
+                        state: alwaysHidden.controlItem.state
+                    )
+                }
+                appState.menuBarManager.collapseNativeOverflowIfNeeded()
             }
         }
         appState.allowShowOnHover()
@@ -281,7 +283,7 @@ final class MenuBarSection {
 
     private func shouldStartRehideTimer(on screen: NSScreen) -> Bool {
         let location = NSEvent.mouseLocation
-        if let panel = iceBarPanel, panel.isVisible, panel.frame.insetBy(dx: -8, dy: -8).contains(location) {
+        if let panel = iceBarPanel, panel.containsPointer(location) {
             return false
         }
         let cursorScreen = iceBarPanel?.screen ?? NSScreen.screenWithMouse ?? screen

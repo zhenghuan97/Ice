@@ -153,11 +153,11 @@ final class LayoutBarPaddingView: NSView {
             } else if arrangedViews.indices.contains(index + 1) {
                 // we have a view to the right of the dragging source
                 let targetItem = arrangedViews[index + 1].item
-                draggingSource.move(to: .leftOfItem(targetItem))
+                draggingSource.move(to: .leftOfItem(targetItem), in: section.name)
             } else if arrangedViews.indices.contains(index - 1) {
                 // we have a view to the left of the dragging source
                 let targetItem = arrangedViews[index - 1].item
-                draggingSource.move(to: .rightOfItem(targetItem))
+                draggingSource.move(to: .rightOfItem(targetItem), in: section.name)
             }
         }
 

@@ -36,12 +36,182 @@ final class MenuBarManager: ObservableObject {
     private var isHidingApplicationMenus = false
 
     private var nativeOverflowObservation: Task<Void, Never>?
+    private var nativeOverflowToggleTask: Task<Void, Never>?
     private(set) var isViewingNativeOverflow = false
+    private(set) var isNativeOverflowExpandedBySection = false
+    private(set) var isTogglingNativeOverflow = false
+    private var nativeOverflowExpandedDisplayID: CGDirectDisplayID?
     private(set) var nativeOverflowDividerLength: CGFloat = 0
 
     @available(macOS 26.0, *)
+    func handleNativeOverflowButtonClick() {
+        if isNativeOverflowExpandedBySection {
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(140))
+                guard let self, isNativeOverflowExpandedBySection else {
+                    return
+                }
+                let targetBounds = nativeOverflowExpandedDisplayID.map(CGDisplayBounds)
+                let buttons = await AXMenuBarItemProvider.shared.overflowButtonsSnapshot()
+                let stillExpanded = buttons.contains {
+                    $0.isExpanded == true && (targetBounds?.contains($0.frame) ?? true)
+                }
+                if !stillExpanded {
+                    isNativeOverflowExpandedBySection = false
+                    nativeOverflowExpandedDisplayID = nil
+                    for section in sections where !section.isHidden {
+                        section.hide()
+                    }
+                }
+            }
+            return
+        }
+        observeNativeOverflow()
+    }
+
+    @available(macOS 26.0, *)
+    func expandNativeOverflowForSection(on screen: NSScreen?) {
+        nativeOverflowToggleTask?.cancel()
+        let targetDisplayID = (screen ?? NSScreen.screenWithMouse ?? NSScreen.main)?.displayID
+        nativeOverflowToggleTask = Task { [weak self] in
+            guard let self, let appState else {
+                return
+            }
+            // Allow MenuBarAgent to reflow after Ice shrinks its divider spacer.
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else {
+                return
+            }
+
+            let targetBounds = targetDisplayID.map(CGDisplayBounds)
+            for attempt in 0..<3 {
+                guard
+                    !Task.isCancelled,
+                    !appState.settingsManager.generalSettingsManager.useIceBar,
+                    sections.contains(where: { $0.controlItem.state == .showItems })
+                else {
+                    return
+                }
+
+                let buttons = await AXMenuBarItemProvider.shared.overflowButtonsSnapshot()
+                let matching = buttons.filter { button in
+                    button.isExpanded != nil && (targetBounds?.contains(button.frame) ?? true)
+                }
+                if matching.contains(where: { $0.isExpanded == true }) {
+                    isNativeOverflowExpandedBySection = true
+                    nativeOverflowExpandedDisplayID = targetDisplayID
+                    return
+                }
+                if let collapsed = matching.first(where: { $0.isExpanded == false }) {
+                    isNativeOverflowExpandedBySection = true
+                    nativeOverflowExpandedDisplayID = targetDisplayID
+                    if let alwaysHidden = section(withName: .alwaysHidden)?.controlItem {
+                        alwaysHidden.updateModernLength(isVisible: alwaysHidden.isVisible, state: alwaysHidden.state)
+                    }
+                    await clickNativeOverflowButton(at: collapsed.frame, appState: appState)
+                    try? await Task.sleep(for: .milliseconds(120))
+                    let updated = await AXMenuBarItemProvider.shared.overflowButtonsSnapshot()
+                    if updated.contains(where: { $0.isExpanded == true && (targetBounds?.contains($0.frame) ?? true) }) {
+                        return
+                    }
+                } else if attempt == 0 {
+                    try? await Task.sleep(for: .milliseconds(60))
+                } else {
+                    return
+                }
+            }
+        }
+    }
+
+    @available(macOS 26.0, *)
+    func collapseNativeOverflowIfNeeded() {
+        nativeOverflowToggleTask?.cancel()
+        let shouldClose = isNativeOverflowExpandedBySection
+        let targetDisplayID = nativeOverflowExpandedDisplayID
+        isNativeOverflowExpandedBySection = false
+        nativeOverflowExpandedDisplayID = nil
+        guard shouldClose else {
+            return
+        }
+
+        nativeOverflowToggleTask = Task { [weak self] in
+            guard let self, let appState else {
+                return
+            }
+            let targetBounds = targetDisplayID.map(CGDisplayBounds)
+            for attempt in 0..<2 {
+                guard
+                    !Task.isCancelled,
+                    !sections.contains(where: { $0.controlItem.state == .showItems })
+                else {
+                    return
+                }
+                let buttons = await AXMenuBarItemProvider.shared.overflowButtonsSnapshot()
+                guard let expanded = buttons.first(where: {
+                    $0.isExpanded == true && (targetBounds?.contains($0.frame) ?? true)
+                }) else {
+                    return
+                }
+                await clickNativeOverflowButton(at: expanded.frame, appState: appState)
+                if attempt == 0 {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        }
+    }
+
+    @available(macOS 26.0, *)
+    private func clickNativeOverflowButton(at frame: CGRect, appState: AppState) async {
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        guard
+            let source = CGEventSource(stateID: .hidSystemState),
+            let moved = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left),
+            let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
+            let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left)
+        else {
+            return
+        }
+        let cursor = MouseCursor.locationCoreGraphics
+        isTogglingNativeOverflow = true
+        appState.eventManager.stopAll()
+        MouseCursor.warp(to: point)
+        var didPostUp = false
+        defer {
+            if !didPostUp {
+                up.flags = []
+                up.setIntegerValueField(.mouseEventClickState, value: 1)
+                up.timestamp = DispatchTime.now().uptimeNanoseconds
+                up.post(tap: .cghidEventTap)
+            }
+            if let cursor {
+                MouseCursor.warp(to: cursor)
+            }
+            appState.eventManager.startAll()
+            isTogglingNativeOverflow = false
+        }
+        moved.flags = []
+        moved.timestamp = DispatchTime.now().uptimeNanoseconds
+        moved.post(tap: .cghidEventTap)
+        down.flags = []
+        down.setIntegerValueField(.mouseEventClickState, value: 1)
+        down.timestamp = DispatchTime.now().uptimeNanoseconds
+        down.post(tap: .cghidEventTap)
+        try? await Task.sleep(for: .milliseconds(20))
+        up.flags = []
+        up.setIntegerValueField(.mouseEventClickState, value: 1)
+        up.timestamp = DispatchTime.now().uptimeNanoseconds
+        up.post(tap: .cghidEventTap)
+        didPostUp = true
+    }
+
+    @available(macOS 26.0, *)
     func observeNativeOverflow() {
-        guard nativeOverflowObservation == nil else {
+        guard
+            nativeOverflowObservation == nil,
+            !isNativeOverflowExpandedBySection,
+            !isTogglingNativeOverflow,
+            section(withName: .hidden)?.controlItem.state == .hideItems
+        else {
             return
         }
         nativeOverflowObservation = Task {

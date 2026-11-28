@@ -108,17 +108,21 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         }
     }
 
-    func expandedOverflowFrames() async -> [CGRect] {
+    func overflowButtonsSnapshot() async -> [OverflowButton] {
         await withCheckedContinuation { continuation in
             queryQueue.async {
                 let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Self.menuBarAgent).first
-                let frames = agent.map { app in
+                let buttons = agent.map { app in
                     let application = Application(pid: app.processIdentifier, bundleIdentifier: Self.menuBarAgent, launchDate: app.launchDate)
-                    return Self.scan(application, onlyOverflow: true).overflowButtons.filter { $0.isExpanded == true }.map(\.frame)
+                    return Self.scan(application, onlyOverflow: true).overflowButtons
                 }
-                continuation.resume(returning: frames ?? [])
+                continuation.resume(returning: buttons ?? [])
             }
         }
+    }
+
+    func expandedOverflowFrames() async -> [CGRect] {
+        await overflowButtonsSnapshot().filter { $0.isExpanded == true }.map(\.frame)
     }
 
     func applicationMenuFrame(for owner: pid_t, on display: CGRect) async -> CGRect? {

@@ -334,9 +334,9 @@ final class LayoutBarContainer: NSView {
     func moveAXItem(_ source: LayoutBarItemView, for draggingInfo: NSDraggingInfo) {
         let point = accessibilityInsertionPoint(for: source, draggingInfo: draggingInfo)
         if let next = point.next {
-            source.move(to: .leftOfItem(next.item))
+            source.move(to: .leftOfItem(next.item), in: section.name)
         } else if let last = point.last {
-            source.move(to: .rightOfItem(last.item))
+            source.move(to: .rightOfItem(last.item), in: section.name)
         } else if !arrangedViews.contains(source) {
             source.move(to: section.name)
         }

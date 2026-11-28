@@ -111,6 +111,10 @@ final class LayoutBarScrollView: NSScrollView {
             return
         }
 
+        if event.phase == .began && event.scrollingDeltaX == 0 && event.scrollingDeltaY == 0 {
+            return
+        }
+
         let vertical = forwardsVerticalGesture ?? (abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX))
         if !isDiscrete, event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 {
             forwardsVerticalGesture = vertical
