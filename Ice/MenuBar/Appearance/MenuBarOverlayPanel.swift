@@ -86,6 +86,7 @@ final class MenuBarOverlayPanel: NSPanel {
     /// The context that manages panel update tasks.
     private let updateTaskContext = UpdateTaskContext()
     private var wallpaperCaptureTask: Task<Void, Never>?
+    private var isClosing = false
 
     /// Whether the active configuration requires tracking the application menu frame.
     private var needsApplicationMenuFrame: Bool {
@@ -110,16 +111,22 @@ final class MenuBarOverlayPanel: NSPanel {
         )
         self.level = .statusBar
         self.title = "Menu Bar Overlay"
+        self.isExcludedFromWindowsMenu = true
+        self.isMovable = false
+        // The appearance manager owns the window under ARC.
+        self.isReleasedWhenClosed = false
         self.backgroundColor = .clear
         self.hasShadow = false
         self.ignoresMouseEvents = true
         self.collectionBehavior = [.fullScreenNone, .ignoresCycle, .moveToActiveSpace]
-        self.contentView = MenuBarOverlayPanelContentView()
+        self.contentView = MenuBarOverlayPanelContentView(overlayPanel: self)
         configureCancellables()
     }
 
     /// Cancels all timers, observers, and background tasks owned by the panel.
-    func tearDown() {
+    override func close() {
+        guard !isClosing else { return }
+        isClosing = true
         cancellables.removeAll()
         pendingUpdateFlags.removeAll()
         windowUpdateTask?.cancel()
@@ -127,6 +134,9 @@ final class MenuBarOverlayPanel: NSPanel {
         wallpaperCaptureTask?.cancel()
         wallpaperCaptureTask = nil
         updateTaskContext.cancelAll()
+        contentView = nil
+        orderOut(nil)
+        super.close()
     }
 
     private func configureCancellables() {
@@ -209,10 +219,10 @@ final class MenuBarOverlayPanel: NSPanel {
                     hasDoneInitialUpdate = true
                 }
             }
-            Task {
+            Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(100))
-                if self.owningScreen != NSScreen.main {
-                    self.updateTaskContext.cancelTask(for: .applicationMenuFrame)
+                if let self, owningScreen != NSScreen.main {
+                    updateTaskContext.cancelTask(for: .applicationMenuFrame)
                 }
             }
         }
@@ -258,7 +268,7 @@ final class MenuBarOverlayPanel: NSPanel {
                 defer {
                     self.needsShow = false
                 }
-                show()
+                autoreleasepool { self.show() }
             }
             .store(in: &c)
 
@@ -447,7 +457,7 @@ final class MenuBarOverlayPanel: NSPanel {
         }
         wallpaperCaptureTask = Task { [weak self] in
             let capture = await ScreenCapture.captureWallpaperStrip(for: display)
-            guard let self else {
+            guard let self, !Task.isCancelled else {
                 return
             }
             wallpaperCaptureTask = nil
@@ -471,7 +481,11 @@ final class MenuBarOverlayPanel: NSPanel {
         if flags.contains(.applicationMenuFrame), needsApplicationMenuFrame {
             updateApplicationMenuFrame(for: display)
         }
-        if flags.contains(.desktopWallpaper) {
+        if
+            flags.contains(.desktopWallpaper),
+            let shape = appState?.appearanceManager.configuration.shapeKind,
+            shape != .none
+        {
             updateDesktopWallpaper(for: display, with: windows)
         }
     }
@@ -512,7 +526,7 @@ final class MenuBarOverlayPanel: NSPanel {
         insertUpdateFlags(needsApplicationMenuFrame ? [.applicationMenuFrame, .desktopWallpaper] : [.desktopWallpaper])
 
         if !appState.menuBarManager.isMenuBarHiddenBySystem {
-            animator().alphaValue = 1
+            alphaValue = 1
         }
     }
 
@@ -531,8 +545,17 @@ private final class MenuBarOverlayPanelContentView: NSView {
     private var cancellables = Set<AnyCancellable>()
 
     /// The overlay panel that contains the content view.
-    private var overlayPanel: MenuBarOverlayPanel? {
-        window as? MenuBarOverlayPanel
+    private weak var overlayPanel: MenuBarOverlayPanel?
+
+    init(overlayPanel: MenuBarOverlayPanel) {
+        self.overlayPanel = overlayPanel
+        super.init(frame: .zero)
+        configureCancellables()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 
     /// The currently displayed configuration.
@@ -542,7 +565,10 @@ private final class MenuBarOverlayPanelContentView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        configureCancellables()
+        if window == nil {
+            overlayPanel = nil
+            cancellables.removeAll()
+        }
     }
 
     private func configureCancellables() {
@@ -567,7 +593,7 @@ private final class MenuBarOverlayPanelContentView: NSView {
                     .removeDuplicates()
                     .receive(on: DispatchQueue.main)
                     .sink { [weak self] isInteracting in
-                        self?.animator().alphaValue = isInteracting ? 0 : 1
+                        self?.alphaValue = isInteracting ? 0 : 1
                         if !isInteracting {
                             self?.needsDisplay = true
                         }

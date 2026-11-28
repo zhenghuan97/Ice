@@ -116,7 +116,7 @@ struct SectionedList<ItemID: Hashable>: View {
 
     @ViewBuilder
     private func scrollContent(scrollView: ScrollViewProxy, geometry: GeometryProxy) -> some View {
-        VStack(spacing: spacing) {
+        LazyVStack(spacing: spacing) {
             ForEach(items, id: \.id) { item in
                 SectionedListItemView(
                     selection: $selection,
@@ -127,17 +127,16 @@ struct SectionedList<ItemID: Hashable>: View {
             }
         }
         .onChange(of: selection) {
-            guard
-                let selection,
-                let direction = scrollDirection(for: selection, geometry: geometry)
-            else {
-                return
+            guard let selection else { return }
+            if itemFrames[selection] == nil {
+                scrollView.scrollTo(selection)
+            } else if let direction = scrollDirection(for: selection, geometry: geometry) {
+                let anchor: UnitPoint = switch direction {
+                case .up: .top
+                case .down: .bottom
+                }
+                scrollView.scrollTo(selection, anchor: anchor)
             }
-            let anchor: UnitPoint = switch direction {
-            case .up: .top
-            case .down: .bottom
-            }
-            scrollView.scrollTo(selection, anchor: anchor)
         }
     }
 

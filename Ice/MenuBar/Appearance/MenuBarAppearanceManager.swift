@@ -180,9 +180,15 @@ final class MenuBarAppearanceManager: ObservableObject {
 
     /// Closes and removes all currently active overlay panels.
     private func closeOverlayPanels() {
-        while let panel = overlayPanels.popFirst() {
-            panel.tearDown()
-            panel.close()
+        guard !overlayPanels.isEmpty else { return }
+        let panels = overlayPanels
+        overlayPanels.removeAll()
+        DispatchQueue.main.async {
+            autoreleasepool {
+                for panel in panels {
+                    panel.close()
+                }
+            }
         }
     }
 
@@ -201,7 +207,7 @@ final class MenuBarAppearanceManager: ObservableObject {
 
         var overlayPanels = Set<MenuBarOverlayPanel>()
         for screen in NSScreen.screens {
-            let panel = MenuBarOverlayPanel(appState: appState, owningScreen: screen)
+            let panel = autoreleasepool { MenuBarOverlayPanel(appState: appState, owningScreen: screen) }
             overlayPanels.insert(panel)
             panel.needsShow = true
         }

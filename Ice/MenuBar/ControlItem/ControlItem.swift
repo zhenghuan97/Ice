@@ -251,6 +251,8 @@ final class ControlItem {
         if #available(macOS 26.0, *) {
             NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
                 .merge(with: NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification))
+                // Debounce retains its most recent value, including the notifying window.
+                .mapToVoid()
                 .debounce(for: 0.15, scheduler: DispatchQueue.main)
                 .sink { [weak self] _ in
                     guard let self else {
@@ -535,7 +537,7 @@ final class ControlItem {
         switch event.type {
         case .leftMouseDown, .leftMouseUp:
             if NSEvent.modifierFlags == .control {
-                statusItem.showMenu(createMenu(with: appState))
+                showMenu(with: appState)
             } else if
                 NSEvent.modifierFlags == .option,
                 appState.settingsManager.advancedSettingsManager.canToggleAlwaysHiddenSection
@@ -547,10 +549,36 @@ final class ControlItem {
                 section?.toggle()
             }
         case .rightMouseUp:
-            statusItem.showMenu(createMenu(with: appState))
+            showMenu(with: appState)
         default:
             break
         }
+    }
+
+    /// Presents the status menu and skips AppKit's selection animation for Search.
+    private func showMenu(with appState: AppState) {
+        let menu = createMenu(with: appState)
+        let tap = EventTap(
+            label: "Search menu selection",
+            options: .defaultTap,
+            location: .sessionEventTap,
+            place: .headInsertEventTap,
+            types: [.leftMouseUp],
+            additionalModes: [.eventTracking]
+        ) { [weak self] _, type, event in
+            guard
+                type == .leftMouseUp,
+                let item = menu.highlightedItem,
+                item.action == #selector(ControlItem.showSearchPanel(_:))
+            else {
+                return event
+            }
+            self?.showSearchPanel(item)
+            return nil
+        }
+        tap.enable()
+        defer { tap.disable() }
+        statusItem.showMenu(menu)
     }
 
     /// Creates a menu to show under the control item.
@@ -574,7 +602,7 @@ final class ControlItem {
 
         let searchItem = NSMenuItem(
             title: String(localized: "Search Menu Bar Items"),
-            action: #selector(showSearchPanel),
+            action: #selector(showSearchPanel(_:)),
             keyEquivalent: ""
         )
         searchItem.target = self
@@ -666,15 +694,16 @@ final class ControlItem {
     }
 
     /// Opens the menu bar search panel.
-    @objc private func showSearchPanel() {
+    @objc private func showSearchPanel(_ sender: NSMenuItem) {
         guard
             let appState,
             let screen = MenuBarSearchPanel.defaultScreen
         else {
             return
         }
-        Task {
-            await appState.menuBarManager.searchPanel.show(on: screen)
+        sender.menu?.cancelTrackingWithoutAnimation()
+        DispatchQueue.main.async {
+            appState.menuBarManager.searchPanel.show(on: screen)
         }
     }
 

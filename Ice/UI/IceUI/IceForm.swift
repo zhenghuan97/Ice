@@ -10,16 +10,19 @@ struct IceForm<Content: View>: View {
     private let padding: EdgeInsets
     private let spacing: CGFloat
     private let content: Content
+    private let lazyLayout: Bool
 
     init(
         alignment: HorizontalAlignment = .center,
         padding: EdgeInsets,
         spacing: CGFloat = 14,
+        lazyLayout: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
         self.alignment = alignment
         self.padding = padding
         self.spacing = spacing
+        self.lazyLayout = lazyLayout
         self.content = content()
     }
 
@@ -40,7 +43,16 @@ struct IceForm<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            contentStack
+            Group {
+                if lazyLayout {
+                    LazyVStack(alignment: alignment, spacing: spacing) {
+                        content.toggleStyle(IceFormToggleStyle())
+                    }
+                } else {
+                    contentStack
+                }
+            }
+            .padding(padding)
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollContentBackground(.hidden)
@@ -52,7 +64,6 @@ struct IceForm<Content: View>: View {
             content
                 .toggleStyle(IceFormToggleStyle())
         }
-        .padding(padding)
     }
 }
 

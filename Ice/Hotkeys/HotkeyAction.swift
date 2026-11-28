@@ -38,7 +38,7 @@ enum HotkeyAction: String, Codable, CaseIterable {
                 appState.preventShowOnHover()
             }
         case .searchMenuBarItems:
-            await appState.menuBarManager.searchPanel.toggle()
+            appState.menuBarManager.searchPanel.toggle()
         case .enableIceBar:
             appState.settingsManager.generalSettingsManager.useIceBar.toggle()
         case .showSectionDividers:

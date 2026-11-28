@@ -224,6 +224,17 @@ final class MenuBarManager: ObservableObject {
                 .store(in: &c)
         }
 
+        if #available(macOS 26.0, *) {
+            NSWorkspace.shared.publisher(for: \.menuBarOwningApplication)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    for screen in NSScreen.screens {
+                        _ = self?.getApplicationMenuFrame(for: screen.displayID)
+                    }
+                }
+                .store(in: &c)
+        }
+
         // Handle the `focusedApp` rehide strategy.
         NSWorkspace.shared.publisher(for: \.frontmostApplication)
             .receive(on: DispatchQueue.main)
@@ -508,23 +519,18 @@ final class MenuBarManager: ObservableObject {
 
     @available(macOS 26.0, *)
     private func cachedApplicationMenuFrame(for displayID: CGDirectDisplayID) -> CGRect? {
-        let owner = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier
+        guard let owner = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier else {
+            return nil
+        }
         let cached = applicationMenuFrames[displayID]
         if
             cached?.owner != owner || cached?.expires ?? .distantPast <= .now,
             applicationMenuRefreshes.insert(displayID).inserted
         {
-            let origin = CGDisplayBounds(displayID).origin
+            let display = CGDisplayBounds(displayID)
             Task {
                 defer { applicationMenuRefreshes.remove(displayID) }
-                var frame = await AXMenuBarItemProvider.shared.applicationMenuFrame(at: origin)
-                if
-                    displayID != NSScreen.main?.displayID,
-                    let leftArea = NSScreen.screens.first(where: \.hasNotch)?.auxiliaryTopLeftArea,
-                    let width = frame?.width, width >= leftArea.maxX
-                {
-                    frame = nil
-                }
+                let frame = await AXMenuBarItemProvider.shared.applicationMenuFrame(for: owner, on: display)
                 applicationMenuFrames[displayID] = (owner, frame, .now.addingTimeInterval(0.25))
             }
         }

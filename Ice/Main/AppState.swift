@@ -184,6 +184,9 @@ final class AppState: ObservableObject {
         imageCache.performSetup()
         updatesManager.performSetup()
         userNotificationManager.performSetup()
+        DispatchQueue.main.async { [weak self] in
+            self?.menuBarManager.searchPanel.prepareContent()
+        }
     }
 
     /// Assigns the app delegate to the app state.

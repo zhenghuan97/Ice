@@ -618,8 +618,9 @@ extension EventManager {
             return false
         }
         guard var applicationMenuFrame = appState.menuBarManager.getApplicationMenuFrame(for: screen.displayID) else {
-            if #available(macOS 26.0, *), let notch = screen.frameOfNotch {
-                return mouseLocation.x < notch.minX
+            if #available(macOS 26.0, *) {
+                // Until the AX boundary is known, keep native menu clicks intact.
+                return screen.frameOfNotch.map { mouseLocation.x < $0.minX } ?? true
             }
             return false
         }

@@ -57,13 +57,23 @@ struct IceSlider<Value: BinaryFloatingPoint, ValueLabel: View, ValueLabelSelecta
         }
         .compactSliderDisabledHapticFeedback(true)
         .accessibilityRepresentation {
-            if step > 0 {
-                Slider(value: value, in: bounds, step: Value.Stride(step)) {
-                    valueLabel
-                }
-            } else {
-                Slider(value: value, in: bounds) {
-                    valueLabel
+            Slider(value: value, in: bounds) {
+                valueLabel
+            } minimumValueLabel: {
+                Text(Double(bounds.lowerBound), format: .number)
+            } maximumValueLabel: {
+                Text(Double(bounds.upperBound), format: .number)
+            }
+            .accessibilityValue(Text(Double(value.wrappedValue), format: .number))
+            .accessibilityAdjustableAction { direction in
+                let increment = step > 0 ? step : (bounds.upperBound - bounds.lowerBound) / 100
+                switch direction {
+                case .increment:
+                    value.wrappedValue = min(bounds.upperBound, value.wrappedValue + increment)
+                case .decrement:
+                    value.wrappedValue = max(bounds.lowerBound, value.wrappedValue - increment)
+                @unknown default:
+                    break
                 }
             }
         }

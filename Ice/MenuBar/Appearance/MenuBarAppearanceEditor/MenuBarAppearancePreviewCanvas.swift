@@ -35,12 +35,17 @@ struct MenuBarAppearancePreviewCanvas: View {
                 }
                 .padding(10)
             }
-            ZStack(alignment: .top) {
-                wallpaper
-                menuBar
-                    .frame(height: isThumbnail ? 21 : notch ? 36 : 26)
-                    .accessibilityHidden(true)
+            Group {
+                if isThumbnail {
+                    thumbnail
+                } else {
+                    ZStack(alignment: .top) {
+                        wallpaper
+                        menuBar.frame(height: notch ? 36 : 26)
+                    }
+                }
             }
+            .accessibilityHidden(true)
             .frame(height: isThumbnail ? 42 : 70)
             if !isThumbnail {
                 Text("Changes appear here immediately and apply to the menu bar at the top of your screen.")
@@ -92,6 +97,46 @@ struct MenuBarAppearancePreviewCanvas: View {
         }
     }
 
+    private var thumbnail: some View {
+        Canvas(rendersAsynchronously: true) { context, size in
+            let bounds = CGRect(origin: .zero, size: size)
+            let bar = CGRect(x: 0, y: 0, width: size.width, height: 21)
+            let path = barPath(in: bar)
+            let background = darkWallpaper ? [Color.indigo, .black] : [Color.mint, .cyan.opacity(0.5)]
+            context.fill(Path(bounds), with: .linearGradient(Gradient(colors: background), startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
+            var barContext = context
+            barContext.clip(to: path)
+            barContext.fill(path, with: .color(darkWallpaper ? .black.opacity(0.38) : .white.opacity(0.42)))
+            switch partial.tintKind {
+            case .none:
+                break
+            case .solid:
+                barContext.fill(path, with: .color(Color(cgColor: partial.tintColor).opacity(0.2)))
+            case .gradient:
+                let stops = partial.tintGradient.sortedStops.map {
+                    Gradient.Stop(color: Color(cgColor: $0.color).opacity(0.2), location: $0.location)
+                }
+                barContext.fill(path, with: .linearGradient(Gradient(stops: stops), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+            }
+            if partial.hasBorder {
+                let color = Color(cgColor: partial.borderColor)
+                if configuration.shapeKind == .none {
+                    let line = CGRect(x: 0, y: bar.maxY - partial.borderWidth, width: bar.width, height: partial.borderWidth)
+                    barContext.fill(Path(line), with: .color(color))
+                } else {
+                    barContext.stroke(path, with: .color(color), lineWidth: partial.borderWidth * 2)
+                }
+            }
+            let color = darkWallpaper ? Color.white : .black
+            for (symbol, x) in [("apple.logo", 15.0), ("wifi", size.width - 30), ("battery.75percent", size.width - 15)] {
+                var icon = context.resolve(Image(systemName: symbol))
+                icon.shading = .color(color)
+                let frame = CGRect(x: x - 5, y: bar.midY - 4, width: 10, height: 8)
+                context.draw(icon, in: frame)
+            }
+        }
+    }
+
     private var menuBar: some View {
         ZStack(alignment: .top) {
             GeometryReader { geometry in
@@ -118,29 +163,19 @@ struct MenuBarAppearancePreviewCanvas: View {
                 }
             }
             HStack {
-                if isThumbnail {
-                    leadingItems
-                } else {
-                    leadingItems
-                        .onFrameChange { frame in
-                            if leadingWidth != frame.width {
-                                leadingWidth = frame.width
-                            }
-                        }
+                leadingItems.onFrameChange { frame in
+                    if leadingWidth != frame.width {
+                        leadingWidth = frame.width
+                    }
                 }
                 Spacer()
-                if isThumbnail {
-                    trailingItems
-                } else {
-                    trailingItems
-                        .onFrameChange { frame in
-                            if trailingWidth != frame.width {
-                                trailingWidth = frame.width
-                            }
-                        }
+                trailingItems.onFrameChange { frame in
+                    if trailingWidth != frame.width {
+                        trailingWidth = frame.width
+                    }
                 }
             }
-            .font(isThumbnail ? .system(size: 8) : .caption)
+            .font(.caption)
             .lineLimit(1)
             .foregroundStyle(darkWallpaper ? Color.white : Color.black)
             .padding(.horizontal, 13)
@@ -156,10 +191,8 @@ struct MenuBarAppearancePreviewCanvas: View {
     private var leadingItems: some View {
         HStack(spacing: 8) {
             Image(systemName: "apple.logo")
-            if !isThumbnail {
-                Text("Finder").bold()
-                Text("File")
-            }
+            Text("Finder").bold()
+            Text("File")
         }
     }
 
@@ -167,9 +200,7 @@ struct MenuBarAppearancePreviewCanvas: View {
         HStack(spacing: 7) {
             Image(systemName: "wifi")
             Image(systemName: "battery.75percent")
-            if !isThumbnail {
-                Text(verbatim: "9:41").monospacedDigit()
-            }
+            Text(verbatim: "9:41").monospacedDigit()
         }
     }
 

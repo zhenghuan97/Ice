@@ -83,7 +83,7 @@ final class EventTap {
     }
 
     private let runLoop = CFRunLoopGetCurrent()
-    private let mode: CFRunLoopMode = .commonModes
+    private let modes: [CFRunLoopMode]
     private nonisolated let callback: (EventTap, CGEventTapProxy, CGEventType, CGEvent) -> Unmanaged<CGEvent>?
 
     private var machPort: CFMachPort?
@@ -108,6 +108,7 @@ final class EventTap {
     ///   - location: The location to listen for events.
     ///   - placement: The placement of the tap relative to other active taps.
     ///   - types: The event types to listen for.
+    ///   - additionalModes: Explicit run loop modes that must also service the tap.
     ///   - callback: A callback function to perform when the tap receives events.
     init(
         label: String = #function,
@@ -115,9 +116,11 @@ final class EventTap {
         location: Location,
         place: CGEventTapPlacement,
         types: [CGEventType],
+        additionalModes: [RunLoop.Mode] = [],
         callback: @MainActor @escaping (_ proxy: Proxy, _ type: CGEventType, _ event: CGEvent) -> CGEvent?
     ) {
         self.label = label
+        self.modes = [.commonModes] + additionalModes.map { CFRunLoopMode($0.rawValue as CFString) }
         self.callback = { @MainActor tap, pointer, type, event in
             callback(Proxy(tap: tap, pointer: pointer), type, event).map(Unmanaged.passUnretained)
         }
@@ -144,7 +147,9 @@ final class EventTap {
         guard let machPort else {
             return
         }
-        CFRunLoopRemoveSource(runLoop, source, mode)
+        for mode in modes {
+            CFRunLoopRemoveSource(runLoop, source, mode)
+        }
         CGEvent.tapEnable(tap: machPort, enable: false)
         CFMachPortInvalidate(machPort)
     }
@@ -218,7 +223,9 @@ final class EventTap {
     /// Enables the event tap.
     func enable() {
         withUnwrappedComponents { runLoop, source, machPort in
-            CFRunLoopAddSource(runLoop, source, mode)
+            for mode in modes {
+                CFRunLoopAddSource(runLoop, source, mode)
+            }
             CGEvent.tapEnable(tap: machPort, enable: true)
         }
     }
@@ -237,7 +244,9 @@ final class EventTap {
     /// Disables the event tap.
     func disable() {
         withUnwrappedComponents { runLoop, source, machPort in
-            CFRunLoopRemoveSource(runLoop, source, mode)
+            for mode in modes {
+                CFRunLoopRemoveSource(runLoop, source, mode)
+            }
             CGEvent.tapEnable(tap: machPort, enable: false)
         }
     }

@@ -88,7 +88,8 @@ extension CGImage {
     ///     an alpha component greater than or equal to this value contribute to the average.
     ///   - makeOpaque: A Boolean value that indicates whether the resulting color should be
     ///     made opaque, regardless of the alpha content of the image.
-    func averageColor(alphaThreshold: CGFloat = 0.5, makeOpaque: Bool = false) -> CGColor? {
+    ///   - sampleLimit: The maximum number of samples along either image axis.
+    func averageColor(alphaThreshold: CGFloat = 0.5, makeOpaque: Bool = false, sampleLimit: Int = 10) -> CGColor? {
         func createPixelData(width: Int, height: Int) -> [UInt32]? {
             var data = [UInt32](repeating: 0, count: width * height)
             guard let context = CGContext(
@@ -111,8 +112,8 @@ extension CGImage {
         }
 
         // Resize the image for better performance.
-        let width = min(width, 10)
-        let height = min(height, 10)
+        let width = min(width, sampleLimit)
+        let height = min(height, sampleLimit)
 
         guard let pixelData = createPixelData(width: width, height: height) else {
             return nil
@@ -146,6 +147,7 @@ extension CGImage {
 
         // Multiply the included pixel count by 255 to convert the components
         // to their corresponding floating point values.
+        guard includedPixelCount > 0 else { return nil }
         let adjustedPixelCount = CGFloat(includedPixelCount * 255)
 
         return CGColor(

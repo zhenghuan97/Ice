@@ -168,22 +168,18 @@ final class MenuBarSection {
         let showInIceBar = useIceBar || screenForIceBar.map { needsIceBar(on: $0, appState: appState) } == true
         switch name {
         case .visible where showInIceBar, .hidden where showInIceBar:
-            Task {
-                if let screenForIceBar {
-                    await iceBarPanel?.show(section: .hidden, on: screenForIceBar)
-                }
-                for section in appState.menuBarManager.sections {
-                    section.controlItem.state = .hideItems
-                }
+            if let screenForIceBar {
+                iceBarPanel?.show(section: .hidden, on: screenForIceBar)
+            }
+            for section in appState.menuBarManager.sections {
+                section.controlItem.state = .hideItems
             }
         case .alwaysHidden where showInIceBar:
-            Task {
-                if let screenForIceBar {
-                    await iceBarPanel?.show(section: .alwaysHidden, on: screenForIceBar)
-                }
-                for section in appState.menuBarManager.sections {
-                    section.controlItem.state = .hideItems
-                }
+            if let screenForIceBar {
+                iceBarPanel?.show(section: .alwaysHidden, on: screenForIceBar)
+            }
+            for section in appState.menuBarManager.sections {
+                section.controlItem.state = .hideItems
             }
         case .visible:
             iceBarPanel?.close()

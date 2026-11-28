@@ -11,15 +11,14 @@ struct MenuBarAppearanceEditor: View {
         case popover(closePopover: () -> Void)
     }
 
-    @EnvironmentObject var appState: AppState
     @EnvironmentObject var appearanceManager: MenuBarAppearanceManager
     @EnvironmentObject var menuBarManager: MenuBarManager
-
-    @State private var confirmsReset = false
 
     @State private var appearance = SystemAppearance.current
     @State private var darkWallpaper = SystemAppearance.current == .dark
     @State private var previewsSystemBar = false
+    @State private var showsPresets = false
+    @State private var showsDetails = false
 
     private var partialKey: WritableKeyPath<MenuBarAppearanceConfigurationV2, MenuBarAppearancePartialConfiguration> {
         guard appearanceManager.configuration.isDynamic else {
@@ -76,7 +75,7 @@ struct MenuBarAppearanceEditor: View {
 
     @ViewBuilder
     private var mainForm: some View {
-        IceForm(padding: mainFormPadding) {
+        IceForm(padding: mainFormPadding, lazyLayout: true) {
             MenuBarAppearancePreviewCanvas(
                 configuration: appearanceManager.configuration,
                 partial: partial.wrappedValue,
@@ -96,49 +95,56 @@ struct MenuBarAppearanceEditor: View {
                         .toggleStyle(.button)
                 }
             }
-            IceSection("Presets") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                    presetButtons
+            if showsPresets {
+                IceSection("Presets") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                        presetButtons
+                    }
                 }
             }
-            UnlabeledPartialEditor(configuration: partial)
-                .id(partialKey)
-            IceSection("Menu Bar Shape") {
-                shapePicker
-                isInset
-            }
-            if case .settings = location {
-                IceGroupBox {
-                    AnnotationView(
-                        alignment: .center,
-                        font: .callout.bold()
-                    ) {
-                        Label {
-                            Text("Tip: you can also edit these settings by right-clicking in an empty area of the menu bar")
-                        } icon: {
-                            Image(systemName: "lightbulb")
+            if showsDetails {
+                UnlabeledPartialEditor(configuration: partial)
+                    .id(partialKey)
+                IceSection("Menu Bar Shape") {
+                    shapePicker
+                    isInset
+                }
+                if case .settings = location {
+                    IceGroupBox {
+                        AnnotationView(
+                            alignment: .center,
+                            font: .callout.bold()
+                        ) {
+                            Label {
+                                Text("Tip: you can also edit these settings by right-clicking in an empty area of the menu bar")
+                            } icon: {
+                                Image(systemName: "lightbulb")
+                            }
                         }
                     }
                 }
-            }
-            if
-                !menuBarManager.isMenuBarHiddenBySystemUserDefaults,
-                appearanceManager.configuration != .defaultConfiguration
-            {
-                Button("Reset") {
-                    confirmsReset = true
-                }
-                .alert("Reset menu bar appearance?", isPresented: $confirmsReset) {
-                    Button("Cancel", role: .cancel) { }
-                    Button("Reset", role: .destructive) {
+                if
+                    !menuBarManager.isMenuBarHiddenBySystemUserDefaults,
+                    appearanceManager.configuration != .defaultConfiguration
+                {
+                    ResetAppearanceButton {
+                        previewsSystemBar = false
+                        appearanceManager.previewConfiguration = nil
                         appearanceManager.configuration = .defaultConfiguration
                     }
-                } message: {
-                    Text("This resets both light and dark appearance settings.")
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 }
-                .controlSize(.large)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
+        }
+        .task {
+            // Let the preview and the presets lay out on separate display frames.
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled else { return }
+            showsPresets = true
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled else { return }
+            showsDetails = true
         }
         .onChange(of: partialKey) {
             darkWallpaper = appearance == .dark
@@ -330,6 +336,33 @@ private struct UnlabeledPartialEditor: View {
                 Text(verbatim: "2").tag(2.0)
                 Text(verbatim: "3").tag(3.0)
             }
+        }
+    }
+}
+
+private struct ResetAppearanceButton: View {
+    @State private var confirmsReset = false
+
+    let reset: () -> Void
+
+    var body: some View {
+        if confirmsReset {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Reset menu bar appearance?").font(.headline)
+                    Text("This resets both light and dark appearance settings.")
+                }
+                .font(.caption)
+                Spacer()
+                Button("Cancel", role: .cancel) { confirmsReset = false }
+                    .keyboardShortcut(.cancelAction)
+                Button("Reset", role: .destructive) {
+                    confirmsReset = false
+                    reset()
+                }
+            }
+        } else {
+            Button("Reset") { confirmsReset = true }
         }
     }
 }

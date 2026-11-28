@@ -9,6 +9,8 @@ import SwiftUI
 
 /// A panel that contains the menu bar search interface.
 final class MenuBarSearchPanel: NSPanel {
+    private static let contentSize = CGSize(width: 600, height: 400)
+
     /// The default screen to show the panel on.
     static var defaultScreen: NSScreen? {
         NSScreen.screenWithMouse ?? NSScreen.main
@@ -19,6 +21,8 @@ final class MenuBarSearchPanel: NSPanel {
 
     /// Storage for internal observers.
     private var cancellables = Set<AnyCancellable>()
+
+    private let search = MenuBarSearchState()
 
     /// Identifier for the active presentation to avoid stale refresh races.
     private var presentationID = UUID()
@@ -44,10 +48,10 @@ final class MenuBarSearchPanel: NSPanel {
     }
 
     /// Monitor for key down events.
-    private lazy var keyDownMonitor = UniversalEventMonitor(
+    private lazy var keyDownMonitor = LocalEventMonitor(
         mask: [.keyDown]
     ) { [weak self] event in
-        if KeyCode(rawValue: Int(event.keyCode)) == .escape {
+        if event.window === self, KeyCode(rawValue: Int(event.keyCode)) == .escape {
             self?.close()
             return nil
         }
@@ -61,15 +65,19 @@ final class MenuBarSearchPanel: NSPanel {
     init(appState: AppState) {
         super.init(
             contentRect: .zero,
-            styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel, .utilityWindow, .hudWindow],
+            styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
         self.appState = appState
+        self.title = String(localized: "Search Menu Bar Items")
+        self.titleVisibility = .hidden
         self.titlebarAppearsTransparent = true
+        self.backgroundColor = .windowBackgroundColor
         self.isMovableByWindowBackground = false
         self.animationBehavior = .none
         self.isFloatingPanel = true
+        self.isReleasedWhenClosed = false
         self.level = .floating
         self.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .moveToActiveSpace]
         configureCancellables()
@@ -98,8 +106,21 @@ final class MenuBarSearchPanel: NSPanel {
         cancellables = c
     }
 
+    /// Prepares the reusable interface outside the menu action.
+    func prepareContent() {
+        guard !(contentView is MenuBarSearchHostingView), let appState else { return }
+        let hostingView = MenuBarSearchHostingView(appState: appState, panel: self, search: search)
+        hostingView.sizingOptions = []
+        setContentSize(Self.contentSize)
+        contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        if let initialFirstResponder {
+            _ = fieldEditor(true, for: initialFirstResponder)
+        }
+    }
+
     /// Shows the search panel on the given screen.
-    func show(on screen: NSScreen) async {
+    func show(on screen: NSScreen) {
         guard let appState else {
             return
         }
@@ -111,11 +132,7 @@ final class MenuBarSearchPanel: NSPanel {
         refreshTask?.cancel()
         refreshTask = nil
 
-        let hostingView = MenuBarSearchHostingView(appState: appState, panel: self)
-        hostingView.setFrameSize(hostingView.intrinsicContentSize)
-        setFrame(hostingView.frame, display: true)
-
-        contentView = hostingView
+        prepareContent()
 
         // Calculate the top left position.
         let topLeft = CGPoint(
@@ -123,8 +140,11 @@ final class MenuBarSearchPanel: NSPanel {
             y: screen.frame.midY + (frame.height / 2) + (screen.frame.height / 8)
         )
 
-        cascadeTopLeft(from: topLeft)
+        setFrameTopLeftPoint(topLeft)
         makeKeyAndOrderFront(nil)
+        if let initialFirstResponder {
+            makeFirstResponder(initialFirstResponder)
+        }
 
         mouseDownMonitor.start()
         keyDownMonitor.start()
@@ -144,11 +164,11 @@ final class MenuBarSearchPanel: NSPanel {
     }
 
     /// Toggles the panel's visibility.
-    func toggle() async {
+    func toggle() {
         if isVisible {
             close()
         } else if let screen = MenuBarSearchPanel.defaultScreen {
-            await show(on: screen)
+            show(on: screen)
         }
     }
 
@@ -158,11 +178,17 @@ final class MenuBarSearchPanel: NSPanel {
         refreshTask?.cancel()
         refreshTask = nil
         super.close()
-        contentView = nil
+        if !search.text.isEmpty {
+            search.text = ""
+        }
         mouseDownMonitor.stop()
         keyDownMonitor.stop()
         appState?.navigationState.isSearchPresented = false
     }
+}
+
+private final class MenuBarSearchState: ObservableObject {
+    @Published var text = ""
 }
 
 private final class MenuBarSearchHostingView: NSHostingView<AnyView> {
@@ -172,13 +198,18 @@ private final class MenuBarSearchHostingView: NSHostingView<AnyView> {
 
     init(
         appState: AppState,
-        panel: MenuBarSearchPanel
+        panel: MenuBarSearchPanel,
+        search: MenuBarSearchState
     ) {
         super.init(
-            rootView: MenuBarSearchContentView(closePanel: { [weak panel] in panel?.close() })
-                .environmentObject(appState.itemManager)
-                .environmentObject(appState.imageCache)
-                .erasedToAnyView()
+            rootView: MenuBarSearchContentView(
+                search: search,
+                closePanel: { [weak panel] in panel?.close() },
+                menuBarColor: { [weak appState] in appState?.menuBarManager.averageColorInfo?.color }
+            )
+            .environmentObject(appState.itemManager)
+            .environmentObject(appState.imageCache)
+            .erasedToAnyView()
         )
     }
 
@@ -202,32 +233,27 @@ private struct MenuBarSearchContentView: View {
     }
 
     @EnvironmentObject var itemManager: MenuBarItemManager
-    @State private var searchText = ""
+    @ObservedObject var search: MenuBarSearchState
     @State private var displayedItems = [SectionedListItem<ItemID>]()
     @State private var selection: ItemID?
-    @FocusState private var searchFieldIsFocused: Bool
+    @State private var focusRequest = 0
 
     private let fuse = Fuse(threshold: 0.5)
 
     let closePanel: () -> Void
+    let menuBarColor: () -> CGColor?
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField(text: $searchText, prompt: Text("Search menu bar items…")) {
-                    Text("Search menu bar items…")
-                }
-                .labelsHidden()
-                .textFieldStyle(.plain)
-                .multilineTextAlignment(.leading)
-                .font(.system(size: 18))
-                .focused($searchFieldIsFocused)
-                if !searchText.isEmpty {
+                MenuBarSearchField(text: $search.text, focusRequest: focusRequest)
+                    .frame(height: 22)
+                if !search.text.isEmpty {
                     Button {
-                        searchText = ""
-                        searchFieldIsFocused = true
+                        search.text = ""
+                        focusRequest += 1
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                     }
@@ -279,16 +305,7 @@ private struct MenuBarSearchContentView: View {
             .padding(5)
             .background(.thinMaterial)
         }
-        .background {
-            VisualEffectView(material: .sheet, blendingMode: .behindWindow)
-                .opacity(0.5)
-        }
-        .frame(width: 600, height: 400)
-        .fixedSize()
-        .task {
-            searchFieldIsFocused = true
-        }
-        .onChange(of: searchText, initial: true) {
+        .onChange(of: search.text) {
             updateDisplayedItems()
             selectFirstDisplayedItem()
         }
@@ -326,21 +343,21 @@ private struct MenuBarSearchContentView: View {
                 let listItem = ListItem.item(id: .item(item.info)) {
                     performAction(for: item)
                 } content: {
-                    MenuBarSearchItemView(item: item, section: section)
+                    MenuBarSearchItemView(item: item, section: section, menuBarColor: menuBarColor)
                 }
-                let app = item.owningApplication
-                let aliases = [
-                    item.englishDisplayName,
-                    item.title,
-                    item.ownerName,
-                    app?.localizedName,
-                    app?.bundleURL?.deletingPathExtension().lastPathComponent,
-                ]
-                items.append((listItem, item.displayName, aliases.compactMap { $0 }))
+                var aliases = [String]()
+                if !search.text.isEmpty {
+                    let app = item.owningApplication
+                    aliases = [
+                        item.englishDisplayName, item.title, item.ownerName,
+                        app?.localizedName, app?.bundleURL?.deletingPathExtension().lastPathComponent,
+                    ].compactMap { $0 }
+                }
+                items.append((listItem, item.displayName, aliases))
             }
         }
 
-        if searchText.isEmpty {
+        if search.text.isEmpty {
             displayedItems = searchItems.map { $0.listItem }
         } else {
             let selectableItems = searchItems.compactMap { searchItem in
@@ -349,10 +366,10 @@ private struct MenuBarSearchContentView: View {
                 }
                 return nil
             }
-            let results = fuse.searchSync(searchText, in: selectableItems.map { $0.title })
+            let results = fuse.searchSync(search.text, in: selectableItems.map { $0.title })
             let direct = selectableItems.indices.filter { index in
                 let item = selectableItems[index]
-                return ([item.title] + item.aliases).contains { $0.localizedCaseInsensitiveContains(searchText) }
+                return ([item.title] + item.aliases).contains { $0.localizedCaseInsensitiveContains(search.text) }
             }
             let matched = Set(direct)
             displayedItems = (direct + results.map(\.index).filter { !matched.contains($0) }).map { selectableItems[$0].listItem }
@@ -373,6 +390,72 @@ private struct MenuBarSearchContentView: View {
         Task {
             try await Task.sleep(for: .milliseconds(25))
             itemManager.tempShowItem(item, clickWhenFinished: true, mouseButton: mouseButton)
+        }
+    }
+}
+
+private struct MenuBarSearchField: NSViewRepresentable {
+    @Binding var text: String
+    let focusRequest: Int
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text)
+    }
+
+    func makeNSView(context: Context) -> Field {
+        let field = Field()
+        field.isEditable = true
+        field.isSelectable = true
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 18)
+        field.placeholderString = String(localized: "Search menu bar items…")
+        field.setAccessibilityLabel(field.placeholderString)
+        field.delegate = context.coordinator
+        return field
+    }
+
+    func updateNSView(_ field: Field, context: Context) {
+        context.coordinator.text = $text
+        if field.stringValue != text {
+            field.stringValue = text
+        }
+        if field.focusRequest != focusRequest {
+            field.focusRequest = focusRequest
+            field.focus()
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var text: Binding<String>
+
+        init(text: Binding<String>) {
+            self.text = text
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            if let field = notification.object as? NSTextField {
+                text.wrappedValue = field.stringValue
+            }
+        }
+    }
+
+    final class Field: NSTextField {
+        var focusRequest = 0
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window {
+                window.initialFirstResponder = self
+                if window.isKeyWindow {
+                    focus()
+                }
+            }
+        }
+
+        func focus() {
+            window?.makeFirstResponder(self)
         }
     }
 }
@@ -436,6 +519,7 @@ private struct MenuBarSearchItemView: View {
     let item: MenuBarItem
 
     let section: MenuBarSection.Name
+    let menuBarColor: () -> CGColor?
 
     private var image: NSImage? {
         guard
@@ -483,23 +567,21 @@ private struct MenuBarSearchItemView: View {
     @ViewBuilder
     private var imageViewWithBackground: some View {
         if let image {
-            ZStack {
-                RoundedRectangle(cornerRadius: 5, style: .circular)
-                    .fill(.regularMaterial)
-                    .brightness(0.25)
-                    .opacity(0.75)
-                    .frame(width: item.frame.width)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 5, style: .circular)
-                            .inset(by: 0.5)
-                            .stroke(lineWidth: 1)
-                            .foregroundStyle(.white)
-                            .opacity(0.15)
-                    }
-
-                Image(nsImage: image)
-                    .frame(height: 24)
-            }
+            let sampledColor = menuBarColor()
+            // Preserve thin strokes and wide clock text when sampling the glyph.
+            let average = imageCache.images[item.info]?.averageColor(alphaThreshold: 0.18, sampleLimit: 128)
+            let brightness = average.flatMap { color in
+                color.brightness.map { $0 / max(0.01, color.alpha) }
+            }.flatMap { $0.isFinite ? $0 : nil }
+            let isLight = (brightness ?? 1) > 0.58
+            let matchesMenuBar = sampledColor?.brightness.map { isLight ? $0 < 0.46 : $0 > 0.62 } ?? false
+            let background = matchesMenuBar ? sampledColor.map(Color.init(cgColor:)) : nil
+            let shape = RoundedRectangle(cornerRadius: 5)
+            Image(nsImage: image)
+                .frame(minWidth: item.frame.width, minHeight: 24)
+                .background(background ?? (isLight ? Color(white: 0.22) : Color(white: 0.92)), in: shape)
+                .clipShape(shape)
+                .overlay { shape.strokeBorder(.primary.opacity(0.15)) }
         }
     }
 }

@@ -121,30 +121,51 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         }
     }
 
-    func applicationMenuFrame(at origin: CGPoint) async -> CGRect? {
+    func applicationMenuFrame(for owner: pid_t, on display: CGRect) async -> CGRect? {
         await withCheckedContinuation { continuation in
             queryQueue.async {
+                let application = AXUIElementCreateApplication(owner)
+                AXUIElementSetMessagingTimeout(application, 0.1)
+                let ownerMenu = Self.attribute(application, kAXMenuBarAttribute)
+                if let frame = Self.applicationMenuFrame(from: ownerMenu, on: display) {
+                    continuation.resume(returning: frame)
+                    return
+                }
+
+                // The owner may report its menu on another display. Hit-test inside
+                // the Apple menu instead of the display's rounded corner.
                 let system = AXUIElementCreateSystemWide()
                 AXUIElementSetMessagingTimeout(system, 0.1)
                 var hit: AXUIElement?
                 guard
-                    AXUIElementCopyElementAtPosition(system, Float(origin.x), Float(origin.y), &hit) == .success,
-                    let hit,
-                    Self.attribute(hit, kAXRoleAttribute) as? String == kAXMenuBarRole,
-                    let children = Self.attribute(hit, kAXChildrenAttribute) as? [AXUIElement]
+                    AXUIElementCopyElementAtPosition(system, Float(display.minX + 20), Float(display.minY + 16), &hit) == .success,
+                    let hit
                 else {
                     continuation.resume(returning: nil)
                     return
                 }
-                let frame = children.reduce(CGRect.null) { frame, child in
-                    guard Self.attribute(child, kAXEnabledAttribute) as? Bool == true, let childFrame = Self.frame(of: child) else {
-                        return frame
-                    }
-                    return frame.union(childFrame)
-                }
-                continuation.resume(returning: frame.isEmpty ? nil : frame)
+                let role = Self.attribute(hit, kAXRoleAttribute) as? String
+                let menuBar = role == kAXMenuBarRole ? hit : Self.attribute(hit, kAXParentAttribute)
+                continuation.resume(returning: Self.applicationMenuFrame(from: menuBar, on: display))
             }
         }
+    }
+
+    private static func applicationMenuFrame(from root: CFTypeRef?, on display: CGRect) -> CGRect? {
+        guard let root, CFGetTypeID(root) == AXUIElementGetTypeID() else { return nil }
+        let menuBar = unsafeDowncast(root, to: AXUIElement.self)
+        guard
+            attribute(menuBar, kAXRoleAttribute) as? String == kAXMenuBarRole,
+            let children = attribute(menuBar, kAXChildrenAttribute) as? [AXUIElement]
+        else {
+            return nil
+        }
+        // Disabled menu titles still occupy menu bar space.
+        let frame = children.compactMap { Self.frame(of: $0) }.reduce(.null, CGRectUnion)
+        let isOnDisplay = !frame.isEmpty &&
+            abs(frame.minY - display.minY) <= 2 &&
+            frame.minX >= display.minX && frame.maxX <= display.maxX
+        return isOnDisplay ? frame : nil
     }
 
     /// Frames safe for complete icon crops, computed together with the AX snapshot.
