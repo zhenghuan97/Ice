@@ -67,15 +67,37 @@ final class IceBarPanel: NSPanel {
         }
         .store(in: &c)
 
-        // Ensure the hover tooltip never lingers when Ice resigns active or another app activates.
-        Publishers.Merge(
-            NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification),
-            NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
-        )
-        .sink { [weak self] _ in
-            self?.tooltipPanel.hideImmediately()
-        }
-        .store(in: &c)
+        // Hide the tooltip when Ice resigns active; dismiss the Ice Bar (and tooltip)
+        // when another application activates and auto-rehide is enabled.
+        NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
+            .sink { [weak self] _ in
+                self?.tooltipPanel.hideImmediately()
+            }
+            .store(in: &c)
+
+        NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard let self else {
+                    return
+                }
+                let activatedApp = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                guard activatedApp != .current else {
+                    return
+                }
+                tooltipPanel.hideImmediately()
+                guard
+                    isVisible,
+                    let appState,
+                    !appState.itemManager.isPerformingAXInteraction,
+                    appState.settingsManager.generalSettingsManager.autoRehide
+                else {
+                    return
+                }
+                close()
+            }
+            .store(in: &c)
 
         if
             let section = appState?.menuBarManager.section(withName: .hidden),
@@ -280,7 +302,7 @@ private final class IceBarTooltipPanel: NSPanel {
         )
         self.title = "Ice Bar Tooltip"
         self.isFloatingPanel = true
-        self.hidesOnDeactivate = true
+        self.hidesOnDeactivate = false
         self.ignoresMouseEvents = true
         self.animationBehavior = .none
         self.backgroundColor = .clear
