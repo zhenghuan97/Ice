@@ -604,7 +604,7 @@ private final class MenuBarOverlayPanelContentView: NSView {
                     }
                     .store(in: &c)
 
-                    appState.itemManager.$itemCache
+                    appState.itemManager.$axGeometryRevision
                         .removeDuplicates()
                         .receive(on: DispatchQueue.main)
                         .sink { [weak self] _ in
@@ -783,6 +783,30 @@ private final class MenuBarOverlayPanelContentView: NSView {
                 rect.size.width -= appearanceManager.menuBarInsetAmount
             }
         }
+        let padding: CGFloat = shouldInset ? 4 : 7
+        let displayBounds = CGDisplayBounds(screen.displayID)
+        let modernFrames: [CGRect]
+        if #available(macOS 26.0, *), let manager = overlayPanel?.appState?.menuBarManager {
+            let provider = AXMenuBarItemProvider.shared
+            let systemButtons = provider.overflowButtonFrames.filter { displayBounds.contains($0) }
+            var frames = manager.visibleAXItemFrames(for: screen.displayID) + systemButtons
+            if provider.hasExpandedOverflow, let notch = screen.frameOfNotch {
+                // AX hit tests can lag the native reflow. Leave room for the live items
+                // MenuBarAgent has already placed to the left of the notch.
+                frames += provider.items.compactMap { item in
+                    guard
+                        let frame = item.axFrame, item.axElement != nil, !frame.isEmpty,
+                        displayBounds.contains(frame), frame.maxX <= notch.minX
+                    else {
+                        return nil
+                    }
+                    return frame
+                }
+            }
+            modernFrames = frames
+        } else {
+            modernFrames = []
+        }
         let leadingPathBounds: CGRect = {
             guard
                 var maxX = overlayPanel?.applicationMenuFrame?.width,
@@ -798,17 +822,22 @@ private final class MenuBarOverlayPanelContentView: NSView {
             } else {
                 maxX += 20
             }
+            if let notch = screen.frameOfNotch {
+                let leftExtraEnd = modernFrames.lazy.filter { $0.maxX <= notch.minX }.map(\.maxX).max()
+                if let leftExtraEnd {
+                    let end = min(notch.minX, leftExtraEnd + padding) - displayBounds.minX
+                    maxX = max(maxX, end - rect.minX)
+                }
+            }
             return CGRect(x: rect.minX, y: rect.minY, width: maxX, height: rect.height)
         }()
         let trailingPathBounds: CGRect = {
-            if #available(macOS 26.0, *), let manager = overlayPanel?.appState?.menuBarManager {
-                let displayBounds = CGDisplayBounds(screen.displayID)
-                let overflowButtons = AXMenuBarItemProvider.shared.overflowButtonFrames.filter { displayBounds.contains($0) }
-                let frames = manager.visibleAXItemFrames(for: screen.displayID) + overflowButtons
+            if #available(macOS 26.0, *) {
+                let notchEdge = screen.auxiliaryTopRightArea?.minX ?? displayBounds.minX
+                let frames = modernFrames.filter { $0.minX >= notchEdge }
                 guard let left = frames.map(\.minX).min(), let right = frames.map(\.maxX).max() else {
                     return .zero
                 }
-                let padding: CGFloat = shouldInset ? 4 : 7
                 let minX = max(rect.minX, left - displayBounds.minX - padding)
                 let maxX = min(rect.maxX, right - displayBounds.minX + padding)
                 guard minX < maxX else {

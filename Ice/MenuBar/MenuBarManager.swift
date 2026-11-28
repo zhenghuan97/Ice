@@ -191,6 +191,12 @@ final class MenuBarManager: ObservableObject {
         try? await Task.sleep(for: .milliseconds(20))
         up.timestamp = DispatchTime.now().uptimeNanoseconds
         up.post(tap: .cghidEventTap)
+
+        // The status-item state can settle before MenuBarAgent finishes reflowing the icons.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            await self?.appState?.itemManager.cacheItemsIfNeeded()
+        }
     }
 
     @available(macOS 26.0, *)
@@ -292,10 +298,9 @@ final class MenuBarManager: ObservableObject {
                 guard let self, isViewingNativeOverflow == viewing else {
                     return
                 }
-                if viewing {
+                await appState?.itemManager.cacheItemsIfNeeded()
+                if viewing, isViewingNativeOverflow {
                     await appState?.imageCache.updateCache()
-                } else {
-                    await appState?.itemManager.cacheItemsIfNeeded()
                 }
             }
         }

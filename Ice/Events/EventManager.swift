@@ -15,6 +15,7 @@ final class EventManager {
     /// Storage for internal observers.
     private var cancellables = Set<AnyCancellable>()
     private var hoverTask: Task<Void, Never>?
+    private var smartRehideTask: Task<Void, Never>?
     private var pendingHoverAction: Bool?
     private var menuBarWindowFrames = [CGDirectDisplayID: (frame: CGRect?, expires: Date)]()
     private var menuBarWindowRefreshes = Set<CGDirectDisplayID>()
@@ -32,6 +33,7 @@ final class EventManager {
     }
 
     func toggleSectionFromClick(_ section: MenuBarSection) {
+        smartRehideTask?.cancel()
         cancelPendingHover()
         section.toggle()
         appState?.preventShowOnHover()
@@ -255,12 +257,14 @@ extension EventManager {
             return
         }
 
-        Task {
+        smartRehideTask?.cancel()
+        let mouseLocation = MouseCursor.locationCoreGraphics
+        smartRehideTask = Task {
             let initialSpaceID = Bridging.activeSpaceID
 
             // Sleep for a bit to give the window under the mouse a chance to focus.
             try? await Task.sleep(for: .seconds(0.25))
-            guard !isAXInteractionActive else {
+            guard !Task.isCancelled, !isAXInteractionActive else {
                 return
             }
 
@@ -273,7 +277,7 @@ extension EventManager {
             }
 
             // Get the window that the user has clicked into.
-            guard let mouseLocation = MouseCursor.locationCoreGraphics else {
+            guard let mouseLocation else {
                 return
             }
             let windowUnderMouse = await Task.detached(priority: .userInitiated) {
@@ -282,7 +286,7 @@ extension EventManager {
                         $0.frame.contains(mouseLocation) && $0.title?.isEmpty == false
                 }
             }.value
-            guard !isAXInteractionActive, let owningApplication = windowUnderMouse?.owningApplication else {
+            guard !Task.isCancelled, !isAXInteractionActive, let owningApplication = windowUnderMouse?.owningApplication else {
                 return
             }
 

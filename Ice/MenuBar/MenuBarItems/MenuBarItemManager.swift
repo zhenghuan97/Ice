@@ -211,6 +211,8 @@ final class MenuBarItemManager: ObservableObject {
     private var cachedItemWindowIDs = [CGWindowID]()
     @Published private(set) var isPerformingAXInteraction = false
 
+    // Native overflow can change the shape geometry while section publication is suspended.
+    @Published private(set) var axGeometryRevision = 0
     private var cachedAXItems: [MenuBarItem]?
     private var needsAXPublication = false
     private var lastVisibleAXPositions = [CGWindowID: CGFloat]()
@@ -537,6 +539,7 @@ extension MenuBarItemManager {
             needsAXRefresh = false
             needsForcedAXRefresh = false
             let controls = appState.menuBarManager.sections.map(\.controlItem)
+            let previousButtons = AXMenuBarItemProvider.shared.overflowButtonFrames
             let items = await AXMenuBarItemProvider.shared.refresh(
                 force: force,
                 controls: controls.compactMap(\.accessibilitySnapshot)
@@ -547,6 +550,9 @@ extension MenuBarItemManager {
                 AXMenuBarItemProvider.shared.hasExpandedOverflow
             {
                 appState.menuBarManager.observeNativeOverflow()
+            }
+            if cachedAXItems != items || previousButtons != AXMenuBarItemProvider.shared.overflowButtonFrames {
+                axGeometryRevision += 1
             }
             let isInitialScan = !hasInitialAXSnapshot
             if force || cachedAXItems != items || needsAXPublication {
