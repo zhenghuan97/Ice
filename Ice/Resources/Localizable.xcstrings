@@ -26,7 +26,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 无响应。请重新启动该项目后再移动它。在此之前，移动其他菜单栏项目也可能受到影响。"
+            "value" : "“%@”没有响应，需要重新启动后才能移动。在问题解决前，移动其他菜单栏图标也可能受影响。"
           }
         }
       }
@@ -36,7 +36,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有可用更新"
+            "value" : "有新版本可用"
           }
         }
       }
@@ -46,7 +46,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "极细边框"
+            "value" : "底部一条细线"
           }
         }
       }
@@ -96,7 +96,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要辅助功能和屏幕录制权限才能排列菜单栏项目。"
+            "value" : "需要辅助功能和屏幕录制权限才能排列菜单栏图标。"
           }
         }
       }
@@ -106,7 +106,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要辅助功能权限才能排列菜单栏项目。"
+            "value" : "需要辅助功能权限才能排列菜单栏图标。"
           }
         }
       }
@@ -176,7 +176,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允许显示始终隐藏分区"
+            "value" : "允许展开始终隐藏分区"
           }
         }
       }
@@ -186,7 +186,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "应用语言"
+            "value" : "界面语言"
           }
         }
       }
@@ -226,7 +226,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "为系统浅色和深色模式分别设置菜单栏外观。"
+            "value" : "根据系统是浅色还是深色，分别设置菜单栏外观。"
           }
         }
       }
@@ -236,7 +236,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "应用菜单栏项目间距？"
+            "value" : "应用新的图标间距？"
           }
         }
       }
@@ -266,7 +266,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "排列菜单栏项目。"
+            "value" : "排列菜单栏图标。"
           }
         }
       }
@@ -286,7 +286,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动重新隐藏"
+            "value" : "自动收起"
           }
         }
       }
@@ -316,7 +316,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动重新隐藏"
+            "value" : "自动收起隐藏图标"
           }
         }
       }
@@ -386,7 +386,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "调整会立即显示在这里，并自动应用到屏幕顶部的菜单栏。"
+            "value" : "所有调整都会立即显示在这里，并同步到屏幕顶部的菜单栏。"
           }
         }
       }
@@ -476,7 +476,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击右侧的快捷键输入框，再按下你想使用的按键组合。"
+            "value" : "点按快捷键输入框，再按下要使用的按键组合。"
           }
         }
       }
@@ -486,7 +486,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击菜单栏空白处，展开或收起隐藏图标。"
+            "value" : "点按菜单栏空白处，展开或收起隐藏图标。"
           }
         }
       }
@@ -496,7 +496,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按项目"
+            "value" : "点按图标"
           }
         }
       }
@@ -506,7 +506,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按渐变条添加色标 · 连按两下色标以均匀分布 · 按 Delete 键移除所选色标"
+            "value" : "点按渐变条添加色标 · 连按两下色标可均匀分布 · 按 Delete 键删除所选色标"
           }
         }
       }
@@ -516,7 +516,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击预览，选择一组收起和展开图标。"
+            "value" : "点按预览，为收起和展开状态各选一个图标。"
           }
         }
       }
@@ -536,7 +536,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击菜单栏外的区域或切换桌面时收起。"
+            "value" : "点按菜单栏外的区域，或切换到其他桌面时收起。"
           }
         }
       }
@@ -606,7 +606,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法完成“%@”的事件操作"
+            "value" : "无法移动“%@”"
           }
         }
       }
@@ -656,7 +656,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示与交互细节"
+            "value" : "显示与交互"
           }
         }
       }
@@ -666,7 +666,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示各个菜单栏项目的图像。"
+            "value" : "显示各个菜单栏图标的图像。"
           }
         }
       }
@@ -756,7 +756,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拖移以排列菜单栏项目"
+            "value" : "拖动以排列菜单栏图标"
           }
         }
       }
@@ -766,7 +766,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由于 0.10.0 版本中的一个错误，Ice 的菜单栏项目数据已损坏，其位置已重置。"
+            "value" : "0.10.0 版本存在一个问题，导致 Ice 的菜单栏图标数据损坏，图标位置已被重置。"
           }
         }
       }
@@ -846,7 +846,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”的事件操作超时"
+            "value" : "移动“%@”超时"
           }
         }
       }
@@ -856,7 +856,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "扩展分区"
+            "value" : "额外分区"
           }
         }
       }
@@ -866,7 +866,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法为“%@”创建事件"
+            "value" : "无法移动“%@”"
           }
         }
       }
@@ -936,7 +936,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "收纳很少用的图标。允许显示时，按住 Option 点击 Ice 图标即可展开。"
+            "value" : "用来收纳不常用的图标。开启后，按住 Option 键点按 Ice 图标即可展开。"
           }
         }
       }
@@ -946,7 +946,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "检查“%@”的位置和大小时超时"
+            "value" : "检查“%@”的位置和大小超时"
           }
         }
       }
@@ -956,7 +956,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "磨砂色调"
+            "value" : "磨砂着色"
           }
         }
       }
@@ -986,7 +986,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "获取菜单栏的实时信息。"
+            "value" : "实时了解菜单栏的状态。"
           }
         }
       }
@@ -1046,7 +1046,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "展开隐藏图标时隐藏应用菜单"
+            "value" : "展开隐藏图标时，自动隐藏应用菜单"
           }
         }
       }
@@ -1056,7 +1056,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "隐藏始终隐藏分区"
+            "value" : "收起始终隐藏分区"
           }
         }
       }
@@ -1066,7 +1066,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "隐藏隐藏分区"
+            "value" : "收起隐藏分区"
           }
         }
       }
@@ -1076,7 +1076,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此快捷键已由 macOS 保留"
+            "value" : "此快捷键已被 macOS 占用"
           }
         }
       }
@@ -1146,7 +1146,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "菜单栏设为自动隐藏时，Ice 无法排列菜单栏项目。"
+            "value" : "菜单栏设为自动隐藏时，Ice 无法排列菜单栏图标。"
           }
         }
       }
@@ -1156,7 +1156,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "菜单栏设为自动隐藏时，Ice 无法显示菜单栏项目。"
+            "value" : "菜单栏设为自动隐藏时，Ice 无法显示菜单栏图标。"
           }
         }
       }
@@ -1176,7 +1176,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ice 无法在菜单栏中找到隐藏分区控制项。这可能是由于当前 macOS 版本的菜单栏窗口机制变更导致。"
+            "value" : "Ice 在菜单栏中找不到「隐藏分区」的控制图标。这可能是因为当前 macOS 版本改动了菜单栏窗口。"
           }
         }
       }
@@ -1186,7 +1186,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ice 无法读取当前菜单栏项目。这通常是由于当前 macOS 版本的菜单栏窗口机制变更导致。"
+            "value" : "Ice 无法读取当前的菜单栏图标。这通常是因为当前 macOS 版本改动了菜单栏窗口。"
           }
         }
       }
@@ -1196,7 +1196,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ice 无法验证菜单栏控制项的排列顺序。"
+            "value" : "Ice 无法确认菜单栏控制图标的排列顺序。"
           }
         }
       }
@@ -1226,7 +1226,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ice 需要使用屏幕录制权限来显示你在此排列的图标。"
+            "value" : "Ice 需要屏幕录制权限，才能显示你在这里排列的图标。"
           }
         }
       }
@@ -1236,7 +1236,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ice 将重新启动含有菜单栏项目的应用。你可能需要手动重新打开部分应用。"
+            "value" : "Ice 会重新启动带有菜单栏图标的应用。部分应用可能需要你手动重新打开。"
           }
         }
       }
@@ -1276,7 +1276,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”的应用状态无效"
+            "value" : "无法移动“%@”"
           }
         }
       }
@@ -1286,7 +1286,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”的指针位置无效"
+            "value" : "无法确定“%@”的位置"
           }
         }
       }
@@ -1296,7 +1296,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”的事件来源无效"
+            "value" : "无法移动“%@”"
           }
         }
       }
@@ -1306,7 +1306,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示隐藏分区时，将不常用的项目保持隐藏。"
+            "value" : "展开隐藏分区时，不常用的图标仍然保持隐藏。"
           }
         }
       }
@@ -1366,7 +1366,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "起始端形状"
+            "value" : "左端形状"
           }
         }
       }
@@ -1406,7 +1406,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS 未接受“%@”的新位置。"
+            "value" : "macOS 不允许把“%@”移到这个位置。"
           }
         }
       }
@@ -1416,7 +1416,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS 隐藏了“%@”或其目标位置。请在菜单栏腾出空间后重试。"
+            "value" : "macOS 当前隐藏了“%@”或它要移到的位置。请先在菜单栏腾出空间再重试。"
           }
         }
       }
@@ -1456,7 +1456,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "菜单栏项目间距"
+            "value" : "菜单栏图标间距"
           }
         }
       }
@@ -1466,7 +1466,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "菜单栏项目"
+            "value" : "菜单栏图标"
           }
         }
       }
@@ -1516,7 +1516,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法移动此菜单栏项目。"
+            "value" : "无法移动此菜单栏图标。"
           }
         }
       }
@@ -1526,7 +1526,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "菜单栏项目间距"
+            "value" : "菜单栏图标间距"
           }
         }
       }
@@ -1626,7 +1626,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统原样"
+            "value" : "系统原生样式"
           }
         }
       }
@@ -1636,7 +1636,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "永不"
+            "value" : "从未"
           }
         }
       }
@@ -1646,7 +1646,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此分区没有项目"
+            "value" : "此分区暂无图标"
           }
         }
       }
@@ -1656,7 +1656,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有匹配的项目"
+            "value" : "没有匹配的图标"
           }
         }
       }
@@ -1716,7 +1716,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刘海屏建议开启，让隐藏图标显示在独立空间，不挤占左侧应用菜单。"
+            "value" : "使用刘海屏时建议开启：隐藏图标会单独显示一行，不再挤占左侧的应用菜单。"
           }
         }
       }
@@ -1726,7 +1726,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "展开隐藏图标时，在菜单栏下方弹出一条独立的悬浮栏。"
+            "value" : "悬浮第二栏会在菜单栏下方弹出一行，显示隐藏的图标。"
           }
         }
       }
@@ -1746,7 +1746,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”的操作超时"
+            "value" : "移动“%@”超时"
           }
         }
       }
@@ -1766,7 +1766,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按住 Option 键点按 Ice 的任一菜单栏项目以显示此分区"
+            "value" : "按住 Option 键点按 Ice 的任一菜单栏图标，即可显示此分区。"
           }
         }
       }
@@ -1776,7 +1776,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按住 Option 键点按 Ice 的任一菜单栏项目或菜单栏空白处以显示此分区"
+            "value" : "按住 Option 键点按 Ice 的任一菜单栏图标，或点按菜单栏空白处，即可显示此分区。"
           }
         }
       }
@@ -1846,7 +1846,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请再试一次。如果问题仍然存在，请提交错误报告。"
+            "value" : "请再试一次。如果问题仍然存在，请反馈问题。"
           }
         }
       }
@@ -1876,7 +1876,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用完菜单栏后，自动收起刚展开的隐藏图标。"
+            "value" : "用完后，自动收起刚展开的隐藏图标。"
           }
         }
       }
@@ -1916,7 +1916,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "缩小间距可放下更多图标。点击应用后，Ice 会重启带菜单栏图标的应用。"
+            "value" : "缩小间距可以放下更多图标。点按「应用」后，Ice 会重新启动带有菜单栏图标的应用。"
           }
         }
       }
@@ -1976,7 +1976,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "报告错误"
+            "value" : "反馈问题"
           }
         }
       }
@@ -2006,7 +2006,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还原菜单栏外观？"
+            "value" : "重置菜单栏外观？"
           }
         }
       }
@@ -2016,7 +2016,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "恢复默认间距"
+            "value" : "重置为默认间距"
           }
         }
       }
@@ -2036,7 +2036,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新启动 Ice 以应用语言更改。"
+            "value" : "重新启动 Ice 后，语言设置才会生效。"
           }
         }
       }
@@ -2046,7 +2046,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择语言后，重启 Ice 即可生效。"
+            "value" : "选择语言后，重新启动 Ice 即可生效。"
           }
         }
       }
@@ -2076,7 +2076,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "右键点击菜单栏空白处，打开 Ice 的操作菜单。"
+            "value" : "右键点按菜单栏空白处，打开 Ice 菜单。"
           }
         }
       }
@@ -2086,7 +2086,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "圆形"
+            "value" : "圆头"
           }
         }
       }
@@ -2096,7 +2096,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将整条菜单栏改为圆角，或在左右两侧各显示一个胶囊。"
+            "value" : "将整条菜单栏做成圆角，或分成左右两段。"
           }
         }
       }
@@ -2126,7 +2126,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要屏幕录制权限才能显示菜单栏项目。"
+            "value" : "需要屏幕录制权限才能显示菜单栏图标。"
           }
         }
       }
@@ -2156,7 +2156,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索菜单栏项目"
+            "value" : "搜索菜单栏图标"
           }
         }
       }
@@ -2166,7 +2166,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索菜单栏项目"
+            "value" : "搜索菜单栏图标"
           }
         }
       }
@@ -2176,7 +2176,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索菜单栏项目…"
+            "value" : "搜索菜单栏图标…"
           }
         }
       }
@@ -2196,7 +2196,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "形状类型"
+            "value" : "形状"
           }
         }
       }
@@ -2226,7 +2226,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按住 ⌘ 拖动时显示全部分区"
+            "value" : "按住 ⌘ 拖动菜单栏图标时，显示全部分区"
           }
         }
       }
@@ -2246,7 +2246,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示项目"
+            "value" : "显示图标"
           }
         }
       }
@@ -2256,7 +2256,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击空白处展开"
+            "value" : "点按空白处展开"
           }
         }
       }
@@ -2276,7 +2276,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "悬停多久才展开"
+            "value" : "悬停多久后展开"
           }
         }
       }
@@ -2306,7 +2306,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示始终隐藏分区"
+            "value" : "展开始终隐藏分区"
           }
         }
       }
@@ -2316,7 +2316,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "显示隐藏分区"
+            "value" : "展开隐藏分区"
           }
         }
       }
@@ -2336,7 +2336,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刘海屏"
+            "value" : "模拟刘海屏"
           }
         }
       }
@@ -2356,7 +2356,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "柔雾着色"
+            "value" : "淡淡的半透明色"
           }
         }
       }
@@ -2396,7 +2396,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "分离药丸"
+            "value" : "左右分段"
           }
         }
       }
@@ -2406,7 +2406,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "聚焦搜索"
+            "value" : "聚焦"
           }
         }
       }
@@ -2416,7 +2416,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "方形"
+            "value" : "方头"
           }
         }
       }
@@ -2456,7 +2456,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新检测后仍无法读取菜单栏项目。"
+            "value" : "重新检测后仍无法读取菜单栏图标。"
           }
         }
       }
@@ -2526,7 +2526,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "任务未能在时限内完成"
+            "value" : "操作超时，请重试"
           }
         }
       }
@@ -2536,7 +2536,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "临时图标显示多久"
+            "value" : "临时显示的图标停留多久"
           }
         }
       }
@@ -2576,7 +2576,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "悬浮第二栏会根据打开方式自动选择位置。"
+            "value" : "悬浮第二栏会根据当前情况自动调整位置。"
           }
         }
       }
@@ -2596,7 +2596,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "指针停在菜单栏空白处达到这段时间后，才展开隐藏图标。"
+            "value" : "指针在菜单栏空白处停留指定时间后，展开隐藏图标。"
           }
         }
       }
@@ -2616,7 +2616,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "始终显示在屏幕顶部的菜单栏。"
+            "value" : "这些图标会一直显示在屏幕顶部的菜单栏里。"
           }
         }
       }
@@ -2626,7 +2626,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "平时收起。点击 Ice 图标或使用已开启的触发方式即可展开。"
+            "value" : "这些图标平时会收起来，点按 Ice 图标或使用已开启的触发方式即可展开。"
           }
         }
       }
@@ -2686,7 +2686,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "提示：你也可以右键点按菜单栏空白处来编辑这些设置"
+            "value" : "提示：你也可以右键点按菜单栏空白处来编辑这些设置。"
           }
         }
       }
@@ -2696,7 +2696,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要移动“%@”，请先让两个项目位于刘海的同一侧。"
+            "value" : "要移动“%@”，请先把两个图标放到刘海的同一侧。"
           }
         }
       }
@@ -2746,7 +2746,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "末端形状"
+            "value" : "右端形状"
           }
         }
       }
@@ -2766,7 +2766,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "左右分离"
+            "value" : "左右各一段"
           }
         }
       }
@@ -2786,7 +2786,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法显示菜单栏项目"
+            "value" : "无法显示菜单栏图标"
           }
         }
       }
@@ -2796,7 +2796,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法读取菜单栏项目"
+            "value" : "无法读取菜单栏图标"
           }
         }
       }
@@ -2836,7 +2836,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在刘海屏上使用内缩形状"
+            "value" : "在刘海屏上为刘海预留空隙"
           }
         }
       }
@@ -2856,7 +2856,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "版本 %@ 现已推出"
+            "value" : "版本 %@ 可以更新了"
           }
         }
       }
@@ -2896,7 +2896,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无线局域网"
+            "value" : "Wi-Fi"
           }
         }
       }
@@ -2906,7 +2906,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你仍可右键点按菜单栏空白处来打开 Ice 设置"
+            "value" : "你仍可右键点按菜单栏空白处来打开 Ice 设置。"
           }
         }
       }
@@ -2956,7 +2956,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最大"
+            "value" : "最宽松"
           }
         }
       }
@@ -2966,7 +2966,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无"
+            "value" : "最紧凑"
           }
         }
       }
@@ -2986,7 +2986,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "↑↓ 选择 · ⌥↩ 右键点按"
+            "value" : "↑↓ 选择 · ⌥↩ 模拟右键点按"
           }
         }
       }
