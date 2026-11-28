@@ -93,6 +93,10 @@ final class AXMenuBarItemProvider: @unchecked Sendable {
         latest.withLock { $0.overflowButtons.map(\.frame) }
     }
 
+    var hasExpandedOverflow: Bool {
+        latest.withLock { $0.overflowButtons.contains { $0.isExpanded == true } }
+    }
+
     func isUnresponsive(_ pid: pid_t) -> Bool {
         latest.withLock { $0.unresponsivePIDs.contains(pid) }
     }

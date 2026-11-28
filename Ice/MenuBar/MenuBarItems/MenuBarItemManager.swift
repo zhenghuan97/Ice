@@ -481,11 +481,18 @@ extension MenuBarItemManager {
                 force: force,
                 controls: controls.compactMap(\.accessibilitySnapshot)
             )
+            if
+                #available(macOS 26.0, *), !isPerformingAXInteraction,
+                !appState.menuBarManager.isViewingNativeOverflow,
+                AXMenuBarItemProvider.shared.hasExpandedOverflow
+            {
+                appState.menuBarManager.observeNativeOverflow()
+            }
             let isInitialScan = !hasInitialAXSnapshot
             if force || cachedAXItems != items || needsAXPublication {
                 cachedAXItems = items
-                needsAXPublication = isPerformingAXInteraction
-                if !isPerformingAXInteraction {
+                needsAXPublication = isPerformingAXInteraction || appState.menuBarManager.isViewingNativeOverflow
+                if !needsAXPublication {
                     applyAXItems(items)
                 }
             }

@@ -35,6 +35,57 @@ final class MenuBarManager: ObservableObject {
     /// A Boolean value that indicates whether the application menus are hidden.
     private var isHidingApplicationMenus = false
 
+    private var nativeOverflowObservation: Task<Void, Never>?
+    private(set) var isViewingNativeOverflow = false
+
+    @available(macOS 26.0, *)
+    func observeNativeOverflow() {
+        guard nativeOverflowObservation == nil else {
+            return
+        }
+        nativeOverflowObservation = Task {
+            defer { nativeOverflowObservation = nil }
+            var closedSamples = 0
+            while !Task.isCancelled {
+                let frames = await AXMenuBarItemProvider.shared.expandedOverflowFrames()
+                if appState?.itemManager.isPerformingAXInteraction == true {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    continue
+                }
+                if frames.isEmpty {
+                    closedSamples += 1
+                    if closedSamples == 5 {
+                        setViewingNativeOverflow(false)
+                        return
+                    }
+                } else {
+                    closedSamples = 0
+                    setViewingNativeOverflow(true)
+                }
+                try? await Task.sleep(for: .milliseconds(isViewingNativeOverflow ? 180 : 40))
+            }
+        }
+    }
+
+    @available(macOS 26.0, *)
+    private func setViewingNativeOverflow(_ viewing: Bool) {
+        guard viewing != isViewingNativeOverflow else {
+            return
+        }
+        isViewingNativeOverflow = viewing
+        Logger.menuBarManager.info("Native menu bar overflow is \(viewing ? "open" : "closed"); updating Ice dividers")
+        for section in sections where section.controlItem.isSectionDivider {
+            let control = section.controlItem
+            control.updateModernLength(isVisible: control.isVisible, state: control.state)
+        }
+        if !viewing {
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(180))
+                await self?.appState?.itemManager.cacheItemsIfNeeded()
+            }
+        }
+    }
+
     /// The managed sections in the menu bar.
     private(set) var sections = [MenuBarSection]()
 

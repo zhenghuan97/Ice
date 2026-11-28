@@ -408,7 +408,9 @@ final class ControlItem {
         if !isVisible {
             length = 0
         } else if isSectionDivider && state == .hideItems {
-            if appState?.itemManager.hasInitialAXSnapshot == false && AXIsProcessTrusted() {
+            if appState?.menuBarManager.isViewingNativeOverflow == true {
+                length = 0
+            } else if appState?.itemManager.hasInitialAXSnapshot == false && AXIsProcessTrusted() {
                 // Establish section order before the spacer can remove items from the AX tree.
                 length = 0
             } else if

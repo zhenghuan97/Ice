@@ -37,6 +37,9 @@ final class EventManager {
         }
         if #available(macOS 26.0, *), isMouseInsideNativeOverflowButton {
             cancelPendingHover()
+            if event.type == .leftMouseDown {
+                appState?.menuBarManager.observeNativeOverflow()
+            }
             return event
         }
         switch event.type {
@@ -210,6 +213,7 @@ extension EventManager {
     private func handleSmartRehide(with event: NSEvent) {
         guard
             let appState,
+            !appState.menuBarManager.isViewingNativeOverflow,
             appState.settingsManager.generalSettingsManager.autoRehide,
             case .smart = appState.settingsManager.generalSettingsManager.rehideStrategy
         else {
@@ -444,6 +448,10 @@ extension EventManager {
 
     @available(macOS 26.0, *)
     private func handleModernHover() {
+        if appState?.menuBarManager.isViewingNativeOverflow == true {
+            cancelPendingHover()
+            return
+        }
         guard
             let appState,
             !isAXInteractionActive,
@@ -481,6 +489,7 @@ extension EventManager {
             defer { cancelPendingHover() }
             guard
                 !isAXInteractionActive,
+                !appState.menuBarManager.isViewingNativeOverflow,
                 let section,
                 section.isHidden == shouldShow,
                 appState.settingsManager.generalSettingsManager.showOnHover,
