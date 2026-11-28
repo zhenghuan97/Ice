@@ -15,6 +15,10 @@ final class IceBarPanel: NSPanel {
 
     private lazy var colorManager = IceBarColorManager(iceBarPanel: self)
 
+    var currentColorInfo: MenuBarAverageColorInfo? {
+        colorManager.colorInfo
+    }
+
     private var presentationID = UUID()
 
     private var cancellables = Set<AnyCancellable>()

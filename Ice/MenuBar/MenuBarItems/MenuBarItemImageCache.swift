@@ -14,6 +14,7 @@ final class MenuBarItemImageCache: ObservableObject {
     /// Pixel scales for AX images, including historical captures from a different display.
     @MainActor private var axImageScales = [MenuBarItemInfo: CGFloat]()
     @MainActor private var realAXImages = Set<MenuBarItemInfo>()
+    @MainActor private var axFallbackPrefersDark: Bool?
     @MainActor private var axUpdate: Task<Void, Never>?
 
     @MainActor
@@ -272,6 +273,11 @@ final class MenuBarItemImageCache: ObservableObject {
             let existingImages = updated
             let existingScales = axImageScales
             let historical = realAXImages
+            let colorInfo = appState.navigationState.isIceBarPresented
+                ? (appState.menuBarManager.iceBarPanel.currentColorInfo ?? appState.menuBarManager.averageColorInfo)
+                : appState.menuBarManager.averageColorInfo
+            let prefersDarkSymbol = (colorInfo?.color.brightness ?? 0) > 0.67
+            let fallbackThemeChanged = axFallbackPrefersDark != prefersDarkSymbol
             let results = await Task.detached(priority: .utility) {
                 var results = [MenuBarItemInfo: (image: CGImage, scale: CGFloat, isReal: Bool)]()
                 for item in currentItems {
@@ -284,8 +290,8 @@ final class MenuBarItemImageCache: ObservableObject {
                         results[item.info] = (image, capture.scale, true)
                     } else if
                         !historical.contains(item.info),
-                        existingImages[item.info] == nil || existingScales[item.info] != scale,
-                        let image = Self.applicationIcon(for: item, scale: scale)
+                        existingImages[item.info] == nil || existingScales[item.info] != scale || fallbackThemeChanged,
+                        let image = Self.applicationIcon(for: item, scale: scale, prefersDarkSymbol: prefersDarkSymbol)
                     {
                         results[item.info] = (image, scale, false)
                     }
@@ -299,6 +305,7 @@ final class MenuBarItemImageCache: ObservableObject {
                     realAXImages.insert(key)
                 }
             }
+            axFallbackPrefersDark = prefersDarkSymbol
 
             self.screen = screen
             menuBarHeight = capture?.windowFrame.height ?? (screen.safeAreaInsets.top > 0 ? screen.safeAreaInsets.top : nil) ?? NSStatusBar.system.thickness
@@ -322,7 +329,7 @@ final class MenuBarItemImageCache: ObservableObject {
         return image
     }
 
-    private static func applicationIcon(for item: MenuBarItem, scale: CGFloat) -> CGImage? {
+    private static func applicationIcon(for item: MenuBarItem, scale: CGFloat, prefersDarkSymbol: Bool) -> CGImage? {
         let bundle = item.owningApplication?.bundleIdentifier
         let symbol: String? = switch item.axIdentifier ?? bundle {
         case "com.apple.menuextra.now-playing": "play.circle.fill"
@@ -338,10 +345,21 @@ final class MenuBarItemImageCache: ObservableObject {
             default: nil
             }
         }
-        let icon = if let symbol {
-            NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        let symbolTint: NSColor = prefersDarkSymbol ? .black : .white
+        let symbolConfig = NSImage.SymbolConfiguration(paletteColors: [symbolTint])
+        let isSymbolIcon: Bool
+        let icon: NSImage?
+        if let symbol {
+            isSymbolIcon = true
+            icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(symbolConfig)
+        } else if let appIcon = item.owningApplication?.icon {
+            isSymbolIcon = false
+            icon = appIcon
         } else {
-            item.owningApplication?.icon ?? NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: nil)
+            isSymbolIcon = true
+            icon = NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: nil)?
+                .withSymbolConfiguration(symbolConfig)
         }
         let side = Int((20 * scale).rounded())
         guard
@@ -361,7 +379,8 @@ final class MenuBarItemImageCache: ObservableObject {
             return nil
         }
 
-        let ratio = CGFloat(side) / max(icon.size.width, icon.size.height)
+        let targetSide = isSymbolIcon ? CGFloat(side) * 0.85 : CGFloat(side)
+        let ratio = targetSide / max(icon.size.width, icon.size.height)
         let width = icon.size.width * ratio
         let height = icon.size.height * ratio
         let rect = CGRect(x: (CGFloat(side) - width) / 2, y: (CGFloat(side) - height) / 2, width: width, height: height)

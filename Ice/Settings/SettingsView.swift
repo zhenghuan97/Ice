@@ -10,6 +10,8 @@ struct SettingsView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var navigationState: AppNavigationState
     @Environment(\.sidebarRowSize) var sidebarRowSize
+    @Environment(\.controlActiveState) private var controlActiveState
+    @FocusState private var sidebarFocused: Bool
 
     @State private var hasAccessibility = true
     @State private var hasScreenRecording = true
@@ -44,6 +46,15 @@ struct SettingsView: View {
         }
     }
 
+    private var sidebarIconSize: CGFloat {
+        switch sidebarRowSize {
+        case .small: 16
+        case .medium: 18
+        case .large: 20
+        @unknown default: 18
+        }
+    }
+
     var body: some View {
         NavigationSplitView {
             sidebar
@@ -71,10 +82,18 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var sidebar: some View {
-        List(selection: $navigationState.settingsNavigationIdentifier) {
-            navigationSection("Menu Bar", identifiers: [.general, .menuBarLayout, .menuBarAppearance])
-            navigationSection("System", identifiers: [.hotkeys, .advanced, .about])
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                navigationSection("Menu Bar", identifiers: [.general, .menuBarLayout, .menuBarAppearance])
+                navigationSection("System", identifiers: [.hotkeys, .advanced, .about])
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 6)
         }
+        .focusable()
+        .focused($sidebarFocused)
+        .focusEffectDisabled()
+        .onMoveCommand(perform: moveSelection)
         .safeAreaInset(edge: .top, alignment: .leading) {
             HStack(spacing: 8) {
                 Image(nsImage: NSApp.applicationIconImage)
@@ -113,15 +132,83 @@ struct SettingsView: View {
     }
 
     private func navigationSection(_ title: LocalizedStringKey, identifiers: [SettingsNavigationIdentifier]) -> some View {
-        Section {
-            ForEach(identifiers, id: \.self) { identifier in
-                sidebarItem(for: identifier)
-                    .tag(identifier)
-            }
-        } header: {
+        VStack(alignment: .leading, spacing: 2) {
             Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.leading, 8)
+            ForEach(identifiers, id: \.self) { identifier in
+                let selected = navigationState.settingsNavigationIdentifier == identifier
+                Button {
+                    select(identifier)
+                } label: {
+                    sidebarItem(for: identifier, selected: selected)
+                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(selected && controlActiveState != .inactive ? Color.white : .primary)
+                .background {
+                    if selected {
+                        let background: NSColor = controlActiveState == .inactive ?
+                            .unemphasizedSelectedContentBackgroundColor : .selectedContentBackgroundColor
+                        RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: background))
+                    }
+                }
+                .overlay {
+                    // Commit pointer selection on mouse-down, before AppKit enters button tracking.
+                    SidebarClickTarget { select(identifier) }
+                        .accessibilityHidden(true)
+                }
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
-        .collapsible(false)
+    }
+
+    private func select(_ identifier: SettingsNavigationIdentifier) {
+        sidebarFocused = true
+        navigationState.settingsNavigationIdentifier = identifier
+    }
+
+    private struct SidebarClickTarget: NSViewRepresentable {
+        let action: () -> Void
+
+        func makeNSView(context: Context) -> ClickView {
+            ClickView()
+        }
+
+        func updateNSView(_ nsView: ClickView, context: Context) {
+            nsView.action = action
+        }
+
+        final class ClickView: NSView {
+            var action: (() -> Void)?
+
+            override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+                true
+            }
+
+            override func mouseDown(with event: NSEvent) {
+                action?()
+            }
+        }
+    }
+
+    private func moveSelection(_ direction: MoveCommandDirection) {
+        guard let index = Self.pages.firstIndex(of: navigationState.settingsNavigationIdentifier) else {
+            return
+        }
+        let next: Int
+        switch direction {
+        case .up: next = index - 1
+        case .down: next = index + 1
+        default: return
+        }
+        if Self.pages.indices.contains(next) {
+            navigationState.settingsNavigationIdentifier = Self.pages[next]
+        }
     }
 
     @ViewBuilder
@@ -143,21 +230,26 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private func sidebarItem(for identifier: SettingsNavigationIdentifier) -> some View {
-        Label {
-            HStack {
-                Text(identifier.localized)
-                    .font(.system(size: sidebarItemFontSize))
-                    .padding(.leading, 2)
-                Spacer(minLength: 0)
-                if identifier == .menuBarLayout, let hint = menuBarLayoutPermissionHint {
-                    statusDot(hint)
-                } else if identifier == .menuBarAppearance && !hasScreenRecording {
-                    statusDot("Screen Recording permission is needed to edit the menu bar’s appearance.")
-                }
-            }
-        } icon: {
+    private func sidebarItem(for identifier: SettingsNavigationIdentifier, selected: Bool) -> some View {
+        let iconColor: Color = if selected && controlActiveState != .inactive {
+            .white
+        } else if controlActiveState == .inactive {
+            .secondary
+        } else {
+            .accentColor
+        }
+        HStack(spacing: 8) {
             icon(for: identifier).view
+                .foregroundStyle(iconColor)
+                .frame(width: sidebarIconSize + 4, height: sidebarIconSize)
+            Text(identifier.localized)
+                .font(.system(size: sidebarItemFontSize))
+            Spacer(minLength: 0)
+            if identifier == .menuBarLayout, let hint = menuBarLayoutPermissionHint {
+                statusDot(hint)
+            } else if identifier == .menuBarAppearance && !hasScreenRecording {
+                statusDot("Screen Recording permission is needed to edit the menu bar’s appearance.")
+            }
         }
         .frame(height: sidebarItemHeight)
     }

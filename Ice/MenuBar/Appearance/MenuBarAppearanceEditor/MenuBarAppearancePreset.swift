@@ -41,7 +41,59 @@ enum MenuBarAppearancePreset: CaseIterable {
     ) -> Bool {
         var expected = configuration
         apply(to: &expected, partialKey: partialKey)
-        return expected == configuration
+        let actualPartial = configuration[keyPath: partialKey]
+        let expectedPartial = expected[keyPath: partialKey]
+        guard
+            configuration.shapeKind == expected.shapeKind,
+            actualPartial.tintKind == expectedPartial.tintKind,
+            actualPartial.hasShadow == expectedPartial.hasShadow,
+            actualPartial.hasBorder == expectedPartial.hasBorder
+        else {
+            return false
+        }
+
+        if actualPartial.hasBorder {
+            guard
+                abs(actualPartial.borderWidth - expectedPartial.borderWidth) <= 0.01,
+                colorsMatch(actualPartial.borderColor, expectedPartial.borderColor)
+            else {
+                return false
+            }
+        }
+
+        switch actualPartial.tintKind {
+        case .none: break
+        case .solid:
+            guard colorsMatch(actualPartial.tintColor, expectedPartial.tintColor) else {
+                return false
+            }
+        case .gradient:
+            let actualStops = actualPartial.tintGradient.sortedStops
+            let expectedStops = expectedPartial.tintGradient.sortedStops
+            guard actualStops.count == expectedStops.count, zip(actualStops, expectedStops).allSatisfy({
+                abs($0.location - $1.location) <= 0.01 && colorsMatch($0.color, $1.color)
+            }) else {
+                return false
+            }
+        }
+
+        switch configuration.shapeKind {
+        case .none: return true
+        case .full: return configuration.fullShapeInfo == expected.fullShapeInfo && configuration.isInset == expected.isInset
+        case .split: return configuration.splitShapeInfo == expected.splitShapeInfo && configuration.isInset == expected.isInset
+        }
+    }
+
+    private func colorsMatch(_ first: CGColor, _ second: CGColor) -> Bool {
+        guard
+            let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+            let a = first.converted(to: colorSpace, intent: .defaultIntent, options: nil)?.components,
+            let b = second.converted(to: colorSpace, intent: .defaultIntent, options: nil)?.components,
+            a.count == b.count
+        else {
+            return first == second
+        }
+        return zip(a, b).allSatisfy { abs($0 - $1) <= 0.01 }
     }
 
     func apply(
