@@ -302,7 +302,8 @@ struct GeneralSettingsPane: View {
             IceSlider(
                 value: $tempItemSpacingOffset,
                 in: -16...16,
-                step: 2
+                step: 2,
+                nativeAccessibilityLabel: String(localized: "Menu bar item spacing")
             ) {
                 offsetLabel
             }
